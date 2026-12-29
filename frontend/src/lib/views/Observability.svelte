@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 
 <script lang="ts">
-  import Icon from '$lib/components/Icon.svelte';
-  import LineChart from '$lib/components/LineChart.svelte';
-  import { appState, dispatch } from '$lib/state/app';
-  import type { MainTab } from '$lib/state/app';
+  import Icon from '#lib/components/Icon.svelte';
+  import LineChart from '#lib/components/LineChart.svelte';
+  import { appState, dispatch } from '#lib/state/app';
+  import type { MainTab } from '#lib/state/app';
 
   export let tab: MainTab;
   let range = '1 hora';

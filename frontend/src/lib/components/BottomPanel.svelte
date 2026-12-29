@@ -3,9 +3,9 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import StatusChip from './StatusChip.svelte';
-  import { appState, dispatch, type PanelTab } from '$lib/state/app';
-  import { selectedResource, resourceContext } from '$lib/state/app';
-  import type { OpenAzClient, QueryRequest } from '$lib/client/types';
+  import { appState, dispatch, type PanelTab } from '#lib/state/app';
+  import { selectedResource, resourceContext } from '#lib/state/app';
+  import type { OpenAzClient, QueryRequest } from '#lib/client/types';
 
   export let client: OpenAzClient;
 

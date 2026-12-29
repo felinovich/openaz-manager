@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 
 <script lang="ts">
-  import Icon from '$lib/components/Icon.svelte';
-  import LineChart from '$lib/components/LineChart.svelte';
-  import { appState, dispatch, selectedResource } from '$lib/state/app';
+  import Icon from '#lib/components/Icon.svelte';
+  import LineChart from '#lib/components/LineChart.svelte';
+  import { appState, dispatch, selectedResource } from '#lib/state/app';
 
   $: cpuPoints = $appState.metrics.cpu?.points.map((point) => point.value) ?? [];
   $: memoryPoints = $appState.metrics.memory?.points.map((point) => point.value) ?? [];

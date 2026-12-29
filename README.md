@@ -73,18 +73,18 @@ que usen esa CLI local y la aplicación lo advierte antes de la acción.
 
 ## Desarrollo
 
-Requisitos fijados: Go conforme a `go.mod`, Node.js 22, npm conforme al
-`package-lock.json` y Wails 2.10.2.
+Requisitos fijados: Go 1.27 conforme a `go.mod`, Node.js 22, npm conforme al
+`package-lock.json` y Wails 2.17.6.
 
 ```sh
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.6
 npm --prefix frontend ci
 npm --prefix frontend run check
 npm --prefix frontend test
 npm --prefix frontend run build
 go test ./...
 go vet ./...
-GOTOOLCHAIN=go1.25.8 wails build
+GOTOOLCHAIN=go1.27.5 wails build
 ```
 
 También puede ejecutar `make check` y `make build`. En Linux instale las

@@ -3,8 +3,8 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import StatusChip from './StatusChip.svelte';
-  import { appState, dispatch, selectedResource, resourceContext, type MainTab } from '$lib/state/app';
-  import type { OpenAzClient, OperationKind } from '$lib/client/types';
+  import { appState, dispatch, selectedResource, resourceContext, type MainTab } from '#lib/state/app';
+  import type { OpenAzClient, OperationKind } from '#lib/client/types';
 
   export let client: OpenAzClient;
   const tabs: MainTab[] = ['Resumen', 'Archivos', 'Configuración', 'Publicaciones', 'Registros', 'Métricas', 'Costos'];

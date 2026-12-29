@@ -11,7 +11,7 @@ import type {
   Operation,
   ResourceContext,
   ResourceFamily
-} from '$lib/client/types';
+} from '#lib/client/types';
 
 export type MainTab = 'Resumen' | 'Archivos' | 'Configuración' | 'Publicaciones' | 'Registros' | 'Métricas' | 'Costos';
 export type PanelTab = 'Transferencias' | 'Salida' | 'Terminal' | 'Operaciones';

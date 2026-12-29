@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 
 <script lang="ts">
-  import Icon from '$lib/components/Icon.svelte';
-  import StatusChip from '$lib/components/StatusChip.svelte';
-  import { appState, dispatch } from '$lib/state/app';
+  import Icon from '#lib/components/Icon.svelte';
+  import StatusChip from '#lib/components/StatusChip.svelte';
+  import { appState, dispatch } from '#lib/state/app';
 
   const demoProfiles = [
     { name: 'API Producción', project: '~/Proyectos/amaalquilar-api', target: 'amaalquilar-api', slot: 'principal', updated: 'Hoy, 10:58', tone: 'warning' as const },

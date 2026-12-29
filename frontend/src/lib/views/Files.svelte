@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 
 <script lang="ts">
-  import Icon from '$lib/components/Icon.svelte';
-  import { appState, dispatch, selectedResource, resourceContext } from '$lib/state/app';
-  import type { FileEntry, OpenAzClient } from '$lib/client/types';
+  import Icon from '#lib/components/Icon.svelte';
+  import { appState, dispatch, selectedResource, resourceContext } from '#lib/state/app';
+  import type { FileEntry, OpenAzClient } from '#lib/client/types';
 
   export let client: OpenAzClient;
 

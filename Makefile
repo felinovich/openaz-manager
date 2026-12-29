@@ -1,7 +1,7 @@
 .PHONY: install test check build clean
 
-WAILS_VERSION := v2.10.2
-GO_TOOLCHAIN := go1.25.8
+WAILS_VERSION := v2.17.6
+GO_TOOLCHAIN := go1.27.5
 
 install:
 	@go install github.com/wailsapp/wails/v2/cmd/wails@$(WAILS_VERSION)

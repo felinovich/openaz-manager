@@ -2,27 +2,27 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import TopBar from '$lib/components/TopBar.svelte';
-  import Explorer from '$lib/components/Explorer.svelte';
-  import ResourceHeader from '$lib/components/ResourceHeader.svelte';
-  import BottomPanel from '$lib/components/BottomPanel.svelte';
-  import Summary from '$lib/views/Summary.svelte';
-  import Files from '$lib/views/Files.svelte';
-  import Configuration from '$lib/views/Configuration.svelte';
-  import Publications from '$lib/views/Publications.svelte';
-  import Observability from '$lib/views/Observability.svelte';
-  import SearchDialog from '$lib/components/SearchDialog.svelte';
-  import PreferencesDialog from '$lib/components/PreferencesDialog.svelte';
-  import CreateDialog from '$lib/components/CreateDialog.svelte';
-  import PublishWizard from '$lib/components/PublishWizard.svelte';
-  import ProgressDialog from '$lib/components/ProgressDialog.svelte';
-  import Modal from '$lib/components/Modal.svelte';
-  import EmptyState from '$lib/components/EmptyState.svelte';
-  import Icon from '$lib/components/Icon.svelte';
-  import { createClient } from '$lib/client';
-  import type { OpenAzClient } from '$lib/client/types';
-  import { appState, dispatch, selectedResource, resourceContext } from '$lib/state/app';
-  import { loadPreferences } from '$lib/state/preferences';
+  import TopBar from '#lib/components/TopBar.svelte';
+  import Explorer from '#lib/components/Explorer.svelte';
+  import ResourceHeader from '#lib/components/ResourceHeader.svelte';
+  import BottomPanel from '#lib/components/BottomPanel.svelte';
+  import Summary from '#lib/views/Summary.svelte';
+  import Files from '#lib/views/Files.svelte';
+  import Configuration from '#lib/views/Configuration.svelte';
+  import Publications from '#lib/views/Publications.svelte';
+  import Observability from '#lib/views/Observability.svelte';
+  import SearchDialog from '#lib/components/SearchDialog.svelte';
+  import PreferencesDialog from '#lib/components/PreferencesDialog.svelte';
+  import CreateDialog from '#lib/components/CreateDialog.svelte';
+  import PublishWizard from '#lib/components/PublishWizard.svelte';
+  import ProgressDialog from '#lib/components/ProgressDialog.svelte';
+  import Modal from '#lib/components/Modal.svelte';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import Icon from '#lib/components/Icon.svelte';
+  import { createClient } from '#lib/client';
+  import type { OpenAzClient } from '#lib/client/types';
+  import { appState, dispatch, selectedResource, resourceContext } from '#lib/state/app';
+  import { loadPreferences } from '#lib/state/preferences';
 
   const client: OpenAzClient = createClient();
   let initialized = false;

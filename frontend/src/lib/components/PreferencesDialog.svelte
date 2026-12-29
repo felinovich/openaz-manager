@@ -3,9 +3,9 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
-  import { appState, dispatch, type Theme } from '$lib/state/app';
-  import { savePreferences } from '$lib/state/preferences';
-  import type { OpenAzClient } from '$lib/client/types';
+  import { appState, dispatch, type Theme } from '#lib/state/app';
+  import { savePreferences } from '#lib/state/preferences';
+  import type { OpenAzClient } from '#lib/client/types';
 
   export let client: OpenAzClient;
   let loggingOut = false;

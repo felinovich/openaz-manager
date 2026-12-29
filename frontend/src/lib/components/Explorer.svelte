@@ -2,8 +2,8 @@
 
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { appState, dispatch, type MainTab } from '$lib/state/app';
-  import type { ResourceFamily } from '$lib/client/types';
+  import { appState, dispatch, type MainTab } from '#lib/state/app';
+  import type { ResourceFamily } from '#lib/client/types';
 
   const iconByFamily: Record<ResourceFamily, string> = {
     'App Services': 'globe',

@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 
 <script lang="ts">
-  import Icon from '$lib/components/Icon.svelte';
-  import { appState, dispatch } from '$lib/state/app';
+  import Icon from '#lib/components/Icon.svelte';
+  import { appState, dispatch } from '#lib/state/app';
 
   interface Setting {
     name: string;

@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { DemoClient, demoResources } from './demo';
-import { resourceContext } from '$lib/state/app';
+import { resourceContext } from '#lib/state/app';
 
 describe('cliente de demostración', () => {
   it('declara de forma explícita que el modo no conecta con Azure', async () => {

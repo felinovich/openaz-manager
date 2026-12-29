@@ -5,8 +5,8 @@
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
   import StatusChip from './StatusChip.svelte';
-  import { activeOperation, appState, dispatch } from '$lib/state/app';
-  import type { OpenAzClient } from '$lib/client/types';
+  import { activeOperation, appState, dispatch } from '#lib/state/app';
+  import type { OpenAzClient } from '#lib/client/types';
 
   export let client: OpenAzClient;
   let timer: ReturnType<typeof setInterval> | undefined;

@@ -2,7 +2,7 @@
 
 <script lang="ts">
   import Icon from './Icon.svelte';
-  import { appState, dispatch } from '$lib/state/app';
+  import { appState, dispatch } from '#lib/state/app';
 
   function openDialog(dialog: 'search' | 'notifications' | 'preferences'): void {
     dispatch({ type: 'open-dialog', dialog, focus: document.activeElement as HTMLElement });

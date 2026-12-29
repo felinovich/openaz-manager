@@ -3,7 +3,7 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
-  import { appState, dispatch } from '$lib/state/app';
+  import { appState, dispatch } from '#lib/state/app';
 
   let selectedIndex = 0;
   $: filtered = $appState.resources.filter((resource) =>

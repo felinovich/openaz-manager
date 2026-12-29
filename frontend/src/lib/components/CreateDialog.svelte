@@ -3,8 +3,8 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
-  import { appState, dispatch } from '$lib/state/app';
-  import type { ResourceFamily } from '$lib/client/types';
+  import { appState, dispatch } from '#lib/state/app';
+  import type { ResourceFamily } from '#lib/client/types';
 
   interface FamilyOption {
     family: ResourceFamily;

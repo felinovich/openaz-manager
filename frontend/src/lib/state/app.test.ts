@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
-import { demoResources } from '$lib/client/demo';
+import { demoResources } from '#lib/client/demo';
 import { initialState, reduceApp, resourceContext } from './app';
 
 describe('estado de OpenAz Manager', () => {

@@ -3,8 +3,8 @@
 <script lang="ts">
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
-  import { appState, dispatch, selectedResource, resourceContext } from '$lib/state/app';
-  import type { OpenAzClient, PublicationRequest } from '$lib/client/types';
+  import { appState, dispatch, selectedResource, resourceContext } from '#lib/state/app';
+  import type { OpenAzClient, PublicationRequest } from '#lib/client/types';
 
   export let client: OpenAzClient;
   let step = 1;

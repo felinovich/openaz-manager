@@ -9,13 +9,13 @@ generaron cargos ni se publicó el repositorio.
 | Herramienta | Resultado |
 |---|---|
 | Go del host | `go1.27.5 darwin/arm64` |
-| Go de compilación Wails | `go1.25.8 darwin/arm64` mediante `GOTOOLCHAIN` |
-| Wails | `v2.10.2` |
+| Go de compilación Wails | `go1.27.5 darwin/arm64` mediante `GOTOOLCHAIN` |
+| Wails | `v2.17.6` |
 | Node.js | `v26.15.0` en local; CI fijado a Node 22 |
 | npm | `11.21.3` |
 | Azure CLI | `2.94.1`; sus comandos se inspeccionaron, no se ejecutó una operación real |
 | Binario | `build/bin/OpenAz Manager.app/Contents/MacOS/openaz-manager` |
-| SHA-256 | `0211e8ca33c3425af298c030da147a6019193c3e543815cb344f85245d9e8de3` |
+| SHA-256 | `78483ec863cea28ad8c174eafdc796b858802d99399dcb7462ab479412ea88fc` |
 
 El ejecutable se lanzó con `OPENAZ_DEMO=1`, permaneció vivo más de cinco segundos
 y no emitió errores por salida estándar. La prueba gráfica nativa no pudo ser
@@ -32,7 +32,7 @@ el navegador.
 | `npm --prefix frontend run check` | 0 errores TypeScript/Svelte; 54 avisos de migración de Svelte 5 |
 | `npm --prefix frontend test` | 2 archivos, 6 pruebas correctas |
 | `npm --prefix frontend run build` | Correcto; SPA en `frontend/build` |
-| `GOTOOLCHAIN=go1.25.8 go run github.com/wailsapp/wails/v2/cmd/wails@v2.10.2 build -clean` | Correcto; bindings, frontend, aplicación y `.app` arm64 |
+| `GOTOOLCHAIN=go1.27.5 wails build -clean` | Correcto; bindings, frontend, aplicación y `.app` arm64 |
 
 Las órdenes `az group create/delete`, `az webapp deploy`, slots y configuración,
 `az functionapp deployment source config-zip`, Container Apps, Storage, VM,
