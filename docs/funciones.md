@@ -62,5 +62,14 @@ listado/transferencia, observabilidad, Cost Management y publicaciones
 ZIP con Azure CLI y adaptadores Go. Las operaciones que no tienen una ruta
 real completa (por ejemplo restauración automática, Azure Files, sincronización
 bidireccional y Docker) no presentan éxito simulado: devuelven un error o quedan
+<<<<<<< HEAD
 excluidas del control. Consulte README.md y VERIFICACION.md para las limitaciones
 precisas por proveedor.
+=======
+excluidas del control. La creación de bases de datos queda bloqueada hasta que
+exista un canal seguro para entregar una contraseña recuperable una sola vez;
+la creación de VM Linux exige usuario y clave pública SSH explícitos, sin claves
+generadas o elegidas de forma oculta. La compilación termina su árbol de procesos
+al cancelar, pero no declara un sandbox completo de archivos o red. Consulte
+README.md y VERIFICACION.md para las limitaciones precisas por proveedor.
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)

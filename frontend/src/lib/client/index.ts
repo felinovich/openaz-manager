@@ -24,6 +24,10 @@ class UnavailableClient implements OpenAzClient {
   async listResources(): ReturnType<OpenAzClient['listResources']> { return this.unavailable(); }
   async listFiles(): ReturnType<OpenAzClient['listFiles']> { return this.unavailable(); }
   async runOperation(): ReturnType<OpenAzClient['runOperation']> { return this.unavailable(); }
+<<<<<<< HEAD
+=======
+  async reviewPublication(): ReturnType<OpenAzClient['reviewPublication']> { return this.unavailable(); }
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
   async startPublication(): ReturnType<OpenAzClient['startPublication']> { return this.unavailable(); }
   async getOperation(): ReturnType<OpenAzClient['getOperation']> { return this.unavailable(); }
   async cancelOperation(): ReturnType<OpenAzClient['cancelOperation']> { return this.unavailable(); }

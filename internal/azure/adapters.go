@@ -26,15 +26,24 @@ type AdaptadorConSalida interface {
 }
 
 type AdaptadorCLI struct {
-	Nombre  string
-	Runner  *Runner
-	Leer    []models.Capacidad
-	Comando map[string][]string
+	Nombre     string
+	Runner     *Runner
+	Leer       []models.Capacidad
+	Comando    map[string][]string
+	Bloqueadas map[string]string
 }
 
 func (a *AdaptadorCLI) Familia() string { return a.Nombre }
 func (a *AdaptadorCLI) Capacidades() []models.Capacidad {
-	return append([]models.Capacidad(nil), a.Leer...)
+	resultado := append([]models.Capacidad(nil), a.Leer...)
+	for i := range resultado {
+		accion := normalizarAccionCapacidad(resultado[i].Accion)
+		if motivo := a.Bloqueadas[accion]; motivo != "" {
+			resultado[i].Disponible = false
+			resultado[i].Razon = motivo
+		}
+	}
+	return resultado
 }
 
 func (a *AdaptadorCLI) Listar(ctx context.Context, c models.ContextoAzure, req models.PaginaRequest) (models.Pagina[models.Recurso], error) {
@@ -43,6 +52,29 @@ func (a *AdaptadorCLI) Listar(ctx context.Context, c models.ContextoAzure, req m
 }
 
 func (a *AdaptadorCLI) Preparar(req models.OperacionRequest) (models.Impacto, []string, error) {
+	if motivo := a.Bloqueadas[req.Accion]; motivo != "" {
+		return models.Impacto{}, nil, models.NuevoError(
+			"operacion_credencial_no_entregable",
+			motivo,
+			nil,
+			false,
+		)
+	}
+	if req.Familia == "vm" && req.Accion == "create" {
+		usuario := strings.TrimSpace(req.Parametros["admin-username"])
+		clave := strings.TrimSpace(req.Parametros["ssh-key-values"])
+		if usuario == "" || strings.ContainsAny(usuario, " \t\r\n\x00") ||
+			(!strings.HasPrefix(clave, "ssh-ed25519 ") &&
+				!strings.HasPrefix(clave, "ssh-rsa ") &&
+				!strings.HasPrefix(clave, "ecdsa-sha2-")) {
+			return models.Impacto{}, nil, models.NuevoError(
+				"vm_credencial_ssh",
+				"Indica un usuario administrador y una clave pública SSH completa; OpenAz no genera claves de acceso implícitas.",
+				nil,
+				false,
+			)
+		}
+	}
 	base, ok := a.Comando[req.Accion]
 	if !ok {
 		return models.Impacto{}, nil, models.NuevoError(
@@ -308,7 +340,11 @@ func parametrosPermitidos(familia, accion string) map[string]bool {
 		"containerapps:update":          {"image", "cpu", "memory", "min-replicas", "max-replicas"},
 		"storage:create":                {"location", "sku", "kind"},
 		"storage:update":                {"sku", "kind"},
+<<<<<<< HEAD
 		"vm:create":                     {"location", "image", "size"},
+=======
+		"vm:create":                     {"location", "image", "size", "admin-username", "ssh-key-values"},
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		"network:create":                {"location", "address-prefix", "subnet-name", "subnet-prefix"},
 		"network:update":                {"address-prefixes"},
 		"keyvault:create":               {"location", "sku", "enable-rbac-authorization"},
@@ -414,7 +450,7 @@ func NuevosAdaptadores(r *Runner) map[string]Adaptador {
 			"delete": {"storage", "account", "delete", "--yes"},
 		}, "crear", "actualizar", "eliminar"),
 		"vm": nuevoAdaptador(r, "vm", map[string][]string{
-			"create": {"vm", "create"}, "start": {"vm", "start"}, "restart": {"vm", "restart"},
+			"create": {"vm", "create", "--authentication-type", "ssh"}, "start": {"vm", "start"}, "restart": {"vm", "restart"},
 			"stop": {"vm", "stop"}, "deallocate": {"vm", "deallocate"}, "delete": {"vm", "delete", "--yes"},
 		}, "crear", "iniciar", "reiniciar", "detener", "desasignar", "eliminar"),
 		"network": nuevoAdaptador(r, "network", map[string][]string{
@@ -441,9 +477,36 @@ func NuevosAdaptadores(r *Runner) map[string]Adaptador {
 }
 
 func nuevoAdaptador(r *Runner, familia string, comandos map[string][]string, acciones ...string) Adaptador {
-	return &AdaptadorCLI{
+	adaptador := &AdaptadorCLI{
 		Nombre: familia, Runner: r,
 		Leer:    capacidades(familia, acciones...),
 		Comando: comandos,
+	}
+	if familia == "databases" {
+		motivo := "La creación de bases de datos está bloqueada porque todavía no existe un canal de entrega de contraseña de una sola vez que conserve y confirme la credencial sin persistirla."
+		adaptador.Bloqueadas = map[string]string{
+			"create": motivo, "create-postgres": motivo,
+			"create-mysql": motivo, "create-sql": motivo,
+		}
+	}
+	return adaptador
+}
+
+func normalizarAccionCapacidad(accion string) string {
+	normalizada := strings.ToLower(strings.TrimSpace(accion))
+	switch {
+	case strings.HasPrefix(normalizada, "crear"):
+		switch {
+		case strings.Contains(normalizada, "postgres"):
+			return "create-postgres"
+		case strings.Contains(normalizada, "mysql"):
+			return "create-mysql"
+		case strings.Contains(normalizada, "sql"):
+			return "create-sql"
+		default:
+			return "create"
+		}
+	default:
+		return normalizada
 	}
 }

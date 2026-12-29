@@ -31,10 +31,20 @@
     dispatch({ type: 'set-loading', loading: true });
     try {
       const environment = await client.detectEnvironment();
-      const resources = environment.state === 'az-missing' || environment.state === 'signed-out'
-        ? []
+      const inventory = environment.state === 'az-missing' || environment.state === 'signed-out'
+        ? { resources: [], warnings: [] }
         : await client.listResources();
+      const resources = inventory.resources;
       dispatch({ type: 'environment-loaded', environment, resources });
+<<<<<<< HEAD
+=======
+      if (inventory.warnings.length > 0) {
+        dispatch({
+          type: 'set-message',
+          message: `Inventario parcial: ${inventory.warnings.map((warning) => warning.mensaje).join(' ')}`
+        });
+      }
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
       if (resources[0]) {
         await loadResourceData(resources[0].id);
         await loadReferences(resources[0]);

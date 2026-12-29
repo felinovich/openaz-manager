@@ -70,6 +70,13 @@ export function RegisterRecent(arg1) {
   return window['go']['main']['App']['RegisterRecent'](arg1);
 }
 
+<<<<<<< HEAD
+=======
+export function ReviewPublication(arg1) {
+  return window['go']['main']['App']['ReviewPublication'](arg1);
+}
+
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 export function RunOperation(arg1) {
   return window['go']['main']['App']['RunOperation'](arg1);
 }

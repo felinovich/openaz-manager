@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/wailsapp/wails/v2 v2.17.6
+	golang.org/x/sys v0.51.0
 	modernc.org/sqlite v1.64.0
 )
 
@@ -37,7 +38,6 @@ require (
 	github.com/wailsapp/go-webview2 v1.0.23 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
-	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	modernc.org/libc v1.83.6 // indirect
 	modernc.org/mathutil v1.7.1 // indirect

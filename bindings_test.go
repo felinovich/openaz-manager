@@ -3,9 +3,15 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+<<<<<<< HEAD
+=======
+	"strings"
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	"testing"
 	"time"
 
@@ -19,6 +25,7 @@ func appLocal(t *testing.T) (*App, string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("El doble POSIX cubre este recorrido en macOS/Linux.")
+<<<<<<< HEAD
 	}
 	raiz, err := os.MkdirTemp(".", ".bindings-prueba-")
 	if err != nil {
@@ -63,11 +70,58 @@ func TestBindingsUsanSoloAdaptadorLocal(t *testing.T) {
 	entorno := aplicacion.DetectEnvironment()
 	if entorno.Mode != "wails" || entorno.State != "connected" {
 		t.Fatalf("diagnóstico inesperado: %#v", entorno)
+=======
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	}
-	recursos, err := aplicacion.ListResources()
+	raiz, err := os.MkdirTemp(".", ".bindings-prueba-")
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.RemoveAll(raiz) })
+	raizProyecto := filepath.Join(raiz, "proyecto")
+	if err := os.MkdirAll(raizProyecto, 0700); err != nil {
+		t.Fatal(err)
+	}
+	az := filepath.Join(raiz, "az-falso")
+	contenido := `#!/bin/sh
+case "$1:$2" in
+  version:--output) printf '{"azure-cli":"2.test"}' ;;
+  account:show) printf '{"id":"sub-prueba","tenantId":"tenant-prueba","user":{"name":"prueba@local.invalid"}}' ;;
+  account:list) printf '[{"id":"sub-prueba","name":"Prueba","tenantId":"tenant-prueba","user":{"name":"prueba@local.invalid"},"state":"Enabled","isDefault":true,"environmentName":"AzureCloud"}]' ;;
+  group:list) printf '[{"id":"/subscriptions/sub-prueba/resourceGroups/rg-prueba","name":"rg-prueba","location":"westeurope","tags":{}}]' ;;
+  resource:list) printf '[{"id":"/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/app-prueba","name":"app-prueba","type":"Microsoft.Web/sites","resourceGroup":"rg-prueba","location":"westeurope","kind":"app,linux","tags":{"environment":"Pruebas"}}]' ;;
+  resource:show) for argumento in "$@"; do case "$argumento" in */slots/staging) printf '{"id":"%s","name":"staging","type":"Microsoft.Web/sites/slots","resourceGroup":"rg-prueba","location":"westeurope","kind":"app,linux","tags":{"environment":"Pruebas"}}' "$argumento"; exit 0 ;; esac; done; printf '{"id":"/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/app-prueba","name":"app-prueba","type":"Microsoft.Web/sites","resourceGroup":"rg-prueba","location":"westeurope","kind":"app,linux","tags":{"environment":"Pruebas"}}' ;;
+  webapp:start) if [ -n "$OPENAZ_OPERACION" ]; then printf '%s\n' "$@" > "$OPENAZ_OPERACION"; fi; printf '{}' ;;
+  webapp:deploy) if [ -n "$OPENAZ_OPERACION" ]; then printf '%s\n' "$@" > "$OPENAZ_OPERACION"; fi; printf '{}' ;;
+  webapp:show) printf '{"name":"app-prueba","state":"Running","defaultHostName":"app-prueba.example.invalid"}' ;;
+  *) printf 'orden inesperada: %s %s\n' "$1" "$2" >&2; exit 2 ;;
+esac
+`
+	if err := os.WriteFile(az, []byte(contenido), 0700); err != nil {
+		t.Fatal(err)
+	}
+	almacen, err := store.Abrir(filepath.Join(raiz, "datos.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aplicacion := &App{nucleo: nucleo.New(nucleo.Opciones{
+		Runner: azure.NuevoRunner(azure.Ejecutable{Ruta: az}), Store: almacen, RaizLocal: raizProyecto,
+	})}
+	t.Cleanup(func() { _ = aplicacion.nucleo.Cerrar() })
+	return aplicacion, raizProyecto
+}
+
+func TestBindingsUsanSoloAdaptadorLocal(t *testing.T) {
+	aplicacion, _ := appLocal(t)
+	entorno := aplicacion.DetectEnvironment()
+	if entorno.Mode != "wails" || entorno.State != "connected" {
+		t.Fatalf("diagnóstico inesperado: %#v", entorno)
+	}
+	inventario, err := aplicacion.ListResources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recursos := inventario.Resources
 	if len(recursos) != 2 {
 		t.Fatalf("se esperaban grupo y App Service del doble local, no %#v", recursos)
 	}
@@ -124,10 +178,18 @@ func TestBindingsListanSoloRaizLocalYRechazanRemotoNoDisponible(t *testing.T) {
 
 func TestBindingsRechazanPayloadReservadoYConfirmed(t *testing.T) {
 	aplicacion, _ := appLocal(t)
+<<<<<<< HEAD
 	recursos, err := aplicacion.ListResources()
 	if err != nil {
 		t.Fatal(err)
 	}
+=======
+	inventario, err := aplicacion.ListResources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recursos := inventario.Resources
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	servicio := recursos[1]
 	for _, payload := range []map[string]any{
 		{"name": "otro"},
@@ -145,12 +207,159 @@ func TestBindingsRechazanPayloadReservadoYConfirmed(t *testing.T) {
 	}
 }
 
+<<<<<<< HEAD
 func TestPublicacionRechazaRutaNoSeleccionada(t *testing.T) {
 	aplicacion, _ := appLocal(t)
 	recursos, err := aplicacion.ListResources()
 	if err != nil {
 		t.Fatal(err)
 	}
+=======
+func TestBindingsSeparanSitioYRanuraEnAcciones(t *testing.T) {
+	aplicacion, raiz := appLocal(t)
+	archivoArgs := filepath.Join(raiz, "operacion-args.txt")
+	t.Setenv("OPENAZ_OPERACION", archivoArgs)
+	contexto := models.UIResourceContext{
+		Account: "prueba@local.invalid", Tenant: "tenant-prueba",
+		Subscription: "Prueba", SubscriptionID: "sub-prueba", ResourceGroup: "rg-prueba",
+		ResourceID:  "/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/app-prueba/slots/staging",
+		Environment: "Pruebas",
+	}
+	operacion, err := aplicacion.RunOperation(models.UIOperationRequest{Kind: "start", Context: contexto})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for operacion.State == "queued" || operacion.State == "running" {
+		time.Sleep(10 * time.Millisecond)
+		operacion, err = aplicacion.GetOperation(operacion.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	argumentos, err := os.ReadFile(archivoArgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	texto := string(argumentos)
+	if !strings.Contains(texto, "--name\napp-prueba\n") ||
+		!strings.Contains(texto, "--slot\nstaging\n") ||
+		strings.Contains(texto, "--name\nstaging\n") {
+		t.Fatalf("la acción no separó sitio y ranura: %s", texto)
+	}
+}
+
+func TestBindingsPaginanInventarioYDevuelvenAdvertenciasParciales(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("El doble CLI de inventario usa POSIX.")
+	}
+	raiz, err := os.MkdirTemp(".", ".inventario-prueba-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(raiz) })
+	az := filepath.Join(raiz, "az")
+	script := `#!/bin/sh
+	case "$1:$2" in
+	  account:list) cat "$OPENAZ_SUBS" ;;
+	  group:list) cat "$OPENAZ_GRUPOS" ;;
+	  resource:list) printf '[{"id":"/subscriptions/sub-000/resourceGroups/rg-000/providers/Microsoft.Web/sites/app","name":"app","type":"Microsoft.Web/sites","resourceGroup":"rg-000"}]' ;;
+	  resource:show) echo 'detalle no disponible' >&2; exit 3 ;;
+	  *) printf '[]' ;;
+	esac
+	`
+	if err := os.WriteFile(az, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	type cuenta struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		TenantID string `json:"tenantId"`
+		User     struct {
+			Name string `json:"name"`
+		} `json:"user"`
+	}
+	suscripciones := make([]cuenta, 1)
+	suscripciones[0].ID = "sub-000"
+	suscripciones[0].Name = "sub-000"
+	suscripciones[0].TenantID = "tenant"
+	suscripciones[0].User.Name = "cuenta@local.invalid"
+	grupos := make([]map[string]any, 201)
+	for i := range grupos {
+		id := fmt.Sprintf("rg-%03d", i)
+		grupos[i] = map[string]any{
+			"id":   "/subscriptions/sub-000/resourceGroups/" + id,
+			"name": id, "location": "westeurope", "tags": map[string]string{},
+		}
+	}
+	subBytes, _ := json.Marshal(suscripciones)
+	gruposBytes, _ := json.Marshal(grupos)
+	subPath := filepath.Join(raiz, "suscripciones.json")
+	gruposPath := filepath.Join(raiz, "grupos.json")
+	if err := os.WriteFile(subPath, subBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(gruposPath, gruposBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OPENAZ_SUBS", subPath)
+	t.Setenv("OPENAZ_GRUPOS", gruposPath)
+	almacen, err := store.Abrir(filepath.Join(raiz, "datos.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aplicacion := &App{nucleo: nucleo.New(nucleo.Opciones{
+		Runner: azure.NuevoRunner(azure.Ejecutable{Ruta: az}), Store: almacen,
+	})}
+	t.Cleanup(func() { _ = aplicacion.nucleo.Cerrar() })
+	inventario, err := aplicacion.ListResources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inventario.Resources) != 202 {
+		t.Fatalf("no se recorrieron todas las páginas o el detalle parcial: %d recursos", len(inventario.Resources))
+	}
+	if len(inventario.Warnings) == 0 {
+		t.Fatal("se ocultó un error parcial de suscripción")
+	}
+}
+
+func TestEstadoDesconocidoNoSeConvierteEnDetenido(t *testing.T) {
+	recurso := convertirRecurso(models.Recurso{
+		ID: "id", Nombre: "sin-estado", Tipo: "Microsoft.Web/sites", Estado: "",
+	}, models.Suscripcion{ID: "sub", Nombre: "Prueba"}, "", "")
+	if recurso.State != "unknown" {
+		t.Fatalf("el estado ausente se convirtió en %q", recurso.State)
+	}
+}
+
+func TestPersistenciaSinSQLiteDevuelveErrorEstable(t *testing.T) {
+	aplicacion := nucleo.New(nucleo.Opciones{})
+	for nombre, operar := range map[string]func() error{
+		"historial":   func() error { _, err := aplicacion.ListLogs("job_inexistente"); return err },
+		"preferencia": func() error { _, err := aplicacion.ObtenerPreferencia("tema"); return err },
+		"favorito": func() error {
+			return aplicacion.AlternarFavorito(models.ContextoAzure{
+				CuentaID: "cuenta", TenantID: "tenant", SuscripcionID: "sub", RecursoID: "recurso",
+			}, true)
+		},
+	} {
+		t.Run(nombre, func(t *testing.T) {
+			err := operar()
+			if err == nil || models.ComoProblema(err).Codigo != "almacen_no_disponible" {
+				t.Fatalf("se devolvió éxito vacío: %v", err)
+			}
+		})
+	}
+}
+
+func TestPublicacionRechazaRutaNoSeleccionada(t *testing.T) {
+	aplicacion, _ := appLocal(t)
+	inventario, err := aplicacion.ListResources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recursos := inventario.Resources
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	externa, err := os.MkdirTemp(".", ".bindings-ruta-externa-")
 	if err != nil {
 		t.Fatal(err)
@@ -212,12 +421,100 @@ func TestPublicacionCompilaYDespliegaConResultadoComprobado(t *testing.T) {
 	}
 }
 
+<<<<<<< HEAD
 func TestPerfilDePublicacionRechazaDestinoSeleccionadoDistinto(t *testing.T) {
 	aplicacion, raiz := appLocal(t)
 	recursos, err := aplicacion.ListResources()
 	if err != nil {
 		t.Fatal(err)
 	}
+=======
+func TestPublicacionSeparaSitioYRanuraDesdeARM(t *testing.T) {
+	aplicacion, raiz := appLocal(t)
+	if err := os.WriteFile(filepath.Join(raiz, "go.mod"), []byte("module ejemplo.test/slot\n\ngo 1.25\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(raiz, "main.go"), []byte("package main\nfunc main() {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	archivoArgs := filepath.Join(raiz, "deploy-slot.txt")
+	t.Setenv("OPENAZ_OPERACION", archivoArgs)
+	operacion, err := aplicacion.StartPublication(models.UIPublicationRequest{
+		Context: models.UIResourceContext{
+			Account: "prueba@local.invalid", Tenant: "tenant-prueba", Subscription: "Prueba",
+			SubscriptionID: "sub-prueba", ResourceGroup: "rg-prueba",
+			ResourceID:  "/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/app-prueba/slots/staging",
+			Environment: "Pruebas",
+		},
+		Profile: "Ranura", ProjectPath: raiz, Language: "Go",
+		Target: "staging", Verify: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for operacion.State != "completed" && operacion.State != "failed" && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		operacion, err = aplicacion.GetOperation(operacion.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if operacion.State != "completed" {
+		t.Fatalf("la publicación de ranura no terminó: %#v", operacion)
+	}
+	argumentos, err := os.ReadFile(archivoArgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	texto := string(argumentos)
+	if !strings.Contains(texto, "--name\napp-prueba\n") ||
+		!strings.Contains(texto, "--slot\nstaging\n") ||
+		strings.Contains(texto, "--name\nstaging\n") {
+		t.Fatalf("la publicación no separó sitio y ranura: %s", texto)
+	}
+}
+
+func TestPublicacionExigeRevisionBackendDelScriptNode(t *testing.T) {
+	aplicacion, raiz := appLocal(t)
+	if err := os.WriteFile(
+		filepath.Join(raiz, "package.json"),
+		[]byte(`{"scripts":{"build":"echo construccion > dist.txt"}}`),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	req := models.UIPublicationRequest{
+		Context: models.UIResourceContext{
+			Account: "prueba@local.invalid", Tenant: "tenant-prueba", Subscription: "Prueba",
+			SubscriptionID: "sub-prueba", ResourceGroup: "rg-prueba",
+			ResourceID:  "/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/app-prueba",
+			Environment: "Pruebas",
+		},
+		Profile: "Revisión Node", ProjectPath: raiz, Language: "Node.js",
+		Target: "app-prueba", Verify: false,
+	}
+	_, err := aplicacion.StartPublication(req)
+	if err == nil || models.ComoProblema(err).Codigo != "build_revision_requerida" {
+		t.Fatalf("se aceptó un script sin revisión previa: %v", err)
+	}
+	revision, err := aplicacion.ReviewPublication(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !revision.RequiereScript || revision.Huella == "" {
+		t.Fatalf("la revisión no describió el script: %#v", revision)
+	}
+}
+
+func TestPerfilDePublicacionRechazaDestinoSeleccionadoDistinto(t *testing.T) {
+	aplicacion, raiz := appLocal(t)
+	inventario, err := aplicacion.ListResources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	recursos := inventario.Resources
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	servicio := recursos[1]
 	perfil := models.PerfilPublicacion{
 		ID: "perfil-destino", Nombre: "Perfil fijo", Proyecto: raiz, Tecnologia: "Go",

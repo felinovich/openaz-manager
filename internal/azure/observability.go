@@ -3,6 +3,7 @@
 package azure
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -131,10 +132,10 @@ func (c *Cliente) CostesUI(ctx context.Context, contexto models.UIResourceContex
 		} `json:"columns"`
 		Rows [][]any `json:"rows"`
 	}
-	err = c.Runner.JSON(ctx, []string{
-		"rest", "--method", "post", "--url", endpoint, "--body", string(datos),
+	err = c.Runner.JSONConEntrada(ctx, []string{
+		"rest", "--method", "post", "--url", endpoint, "--body", "@-",
 		"--subscription", contexto.SubscriptionID, "--output", "json", "--only-show-errors",
-	}, &respuesta)
+	}, bytes.NewReader(datos), &respuesta)
 	if err != nil {
 		return models.UICostSummary{}, err
 	}

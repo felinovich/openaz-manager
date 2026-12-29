@@ -47,6 +47,10 @@ func (a *App) DetectEnvironment() models.UIEnvironment {
 	}
 	resultado.Subscription = suscripciones.Elementos[0].Nombre
 	resultado.SubscriptionID = suscripciones.Elementos[0].ID
+	if !a.nucleo.AlmacenDisponible() {
+		resultado.State = "degraded"
+		resultado.Message = "Azure está conectado, pero el almacén local SQLite no está disponible; se bloquean las operaciones que requieren persistencia."
+	}
 	return resultado
 }
 
@@ -65,6 +69,7 @@ func (a *App) RunQuery(req models.UIQueryRequest) (models.UIQueryResult, error) 
 	return a.nucleo.ConsultaUI(req)
 }
 
+<<<<<<< HEAD
 func (a *App) ListResources() ([]models.UIResource, error) {
 	suscripciones, err := a.nucleo.ListarSuscripciones(models.PaginaRequest{Limite: 200})
 	if err != nil {
@@ -75,6 +80,29 @@ func (a *App) ListResources() ([]models.UIResource, error) {
 	var ultimo error
 	ids := map[string]bool{}
 	for _, suscripcion := range suscripciones.Elementos {
+=======
+func (a *App) ListResources() (models.UIInventory, error) {
+	inventario := models.UIInventory{Resources: []models.UIResource{}, Warnings: []models.Problema{}}
+	suscripciones := []models.Suscripcion{}
+	for token := ""; ; {
+		pagina, err := a.nucleo.ListarSuscripciones(models.PaginaRequest{Limite: 200, Continuacion: token})
+		if err != nil {
+			inventario.Warnings = append(inventario.Warnings, problemaInventario("inventario_suscripciones", "No se pudieron leer todas las suscripciones.", err))
+			break
+		}
+		suscripciones = append(suscripciones, pagina.Elementos...)
+		if pagina.Continuacion == "" {
+			break
+		}
+		token = pagina.Continuacion
+	}
+	cuentas, err := a.nucleo.ListarCuentas()
+	if err != nil {
+		inventario.Warnings = append(inventario.Warnings, problemaInventario("inventario_cuentas", "No se pudo completar la identidad de algunos recursos.", err))
+	}
+	ids := map[string]bool{}
+	for _, suscripcion := range suscripciones {
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		cuenta, tenant := "", suscripcion.TenantID
 		for _, item := range cuentas {
 			if item.ID == suscripcion.CuentaID || item.Predeterminada && item.TenantID == suscripcion.TenantID {
@@ -83,6 +111,7 @@ func (a *App) ListResources() ([]models.UIResource, error) {
 				break
 			}
 		}
+<<<<<<< HEAD
 		grupos, errorGrupos := a.nucleo.ListarGrupos(models.PaginaRequest{
 			SuscripcionID: suscripcion.ID, Limite: 200,
 		})
@@ -98,14 +127,45 @@ func (a *App) ListResources() ([]models.UIResource, error) {
 		}
 		token := ""
 		for {
+=======
+		for token := ""; ; {
+			pagina, errorGrupos := a.nucleo.ListarGrupos(models.PaginaRequest{
+				SuscripcionID: suscripcion.ID, Limite: 200, Continuacion: token,
+			})
+			if errorGrupos != nil {
+				inventario.Warnings = append(inventario.Warnings, problemaInventario(
+					"inventario_grupos",
+					"No se pudieron leer todos los grupos de la suscripción "+suscripcion.Nombre+".",
+					errorGrupos,
+				))
+				break
+			}
+			for _, grupo := range pagina.Elementos {
+				if !ids[grupo.ID] {
+					inventario.Resources = append(inventario.Resources, convertirRecurso(grupo, suscripcion, cuenta, tenant))
+					ids[grupo.ID] = true
+				}
+			}
+			if pagina.Continuacion == "" {
+				break
+			}
+			token = pagina.Continuacion
+		}
+		for token := ""; ; {
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 			pagina, consultaErr := a.nucleo.ListarRecursos(models.PaginaRequest{
 				SuscripcionID: suscripcion.ID, Limite: 200, Continuacion: token,
 			})
 			if consultaErr != nil {
-				ultimo = consultaErr
+				inventario.Warnings = append(inventario.Warnings, problemaInventario(
+					"inventario_recursos",
+					"No se pudieron leer todos los recursos de la suscripción "+suscripcion.Nombre+".",
+					consultaErr,
+				))
 				break
 			}
 			for _, recurso := range pagina.Elementos {
+<<<<<<< HEAD
 				if models.IDFamilia(recurso.Tipo) == "appservice" || models.IDFamilia(recurso.Tipo) == "functions" {
 					if detalle, errorDetalle := a.nucleo.ObtenerRecurso(recurso.Contexto); errorDetalle == nil {
 						recurso = detalle
@@ -113,6 +173,22 @@ func (a *App) ListResources() ([]models.UIResource, error) {
 				}
 				if !ids[recurso.ID] {
 					resultado = append(resultado, convertirRecurso(recurso, suscripcion, cuenta, tenant))
+=======
+				familia := models.IDFamilia(recurso.Tipo)
+				if familia == "appservice" || familia == "functions" {
+					if detalle, errorDetalle := a.nucleo.ObtenerRecurso(recurso.Contexto); errorDetalle == nil {
+						recurso = detalle
+					} else {
+						inventario.Warnings = append(inventario.Warnings, problemaInventario(
+							"inventario_detalle",
+							"No se pudo actualizar el detalle de "+recurso.Nombre+"; se conserva el dato parcial sin inventar su estado.",
+							errorDetalle,
+						))
+					}
+				}
+				if !ids[recurso.ID] {
+					inventario.Resources = append(inventario.Resources, convertirRecurso(recurso, suscripcion, cuenta, tenant))
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 					ids[recurso.ID] = true
 				}
 			}
@@ -122,10 +198,16 @@ func (a *App) ListResources() ([]models.UIResource, error) {
 			token = pagina.Continuacion
 		}
 	}
-	if len(resultado) == 0 && ultimo != nil {
-		return nil, ultimo
+	return inventario, nil
+}
+
+func problemaInventario(codigo, mensaje string, err error) models.Problema {
+	problema := models.ComoProblema(err)
+	if problema.Codigo == "error_interno" {
+		problema.Codigo = codigo
 	}
-	return resultado, nil
+	problema.Mensaje = mensaje
+	return problema
 }
 
 func convertirRecurso(recurso models.Recurso, suscripcion models.Suscripcion, cuenta, tenant string) models.UIResource {
@@ -307,7 +389,15 @@ func (a *App) RunOperation(req models.UIOperationRequest) (models.UIOperation, e
 		}
 		exigir = "CREAR " + ultimoSegmento(contexto.RecursoID)
 	} else if requiereConfirmacionReforzadaBinding(contexto.Entorno) {
+<<<<<<< HEAD
 		exigir = "CONFIRMAR " + ultimoSegmento(contexto.RecursoID)
+=======
+		nombre := ultimoSegmento(contexto.RecursoID)
+		if sitio, _ := sitioYSlot(contexto.RecursoID); sitio != "" {
+			nombre = sitio
+		}
+		exigir = "CONFIRMAR " + nombre
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	}
 	switch kind {
 	case "delete":
@@ -330,9 +420,19 @@ func (a *App) RunOperation(req models.UIOperationRequest) (models.UIOperation, e
 			StartedAt: time.Now().UTC(),
 		}, nil
 	}
+	nombreOperacion := ultimoSegmento(contexto.RecursoID)
+	slotOperacion := slotAplicacion(contexto.RecursoID)
+	if sitio, _ := sitioYSlot(contexto.RecursoID); sitio != "" {
+		nombreOperacion = sitio
+	}
 	plan, err := a.nucleo.PrepararOperacion(models.OperacionRequest{
 		Accion: accion, Familia: familia, Contexto: contexto,
+<<<<<<< HEAD
 		Nombre: ultimoSegmento(contexto.RecursoID), Parametros: parametros,
+=======
+		Nombre: nombreOperacion, Parametros: parametros,
+		Slot:         slotOperacion,
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		ExigirNombre: exigir,
 	})
 	if err != nil {
@@ -358,6 +458,13 @@ func (a *App) StartPublication(req models.UIPublicationRequest) (models.UIOperat
 		return models.UIOperation{}, err
 	}
 	return a.convertirTrabajoConEventos(trabajo, "publish"), nil
+<<<<<<< HEAD
+=======
+}
+
+func (a *App) ReviewPublication(req models.UIPublicationRequest) (models.RevisionBuild, error) {
+	return a.nucleo.RevisarPublicacion(req)
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 }
 
 func (a *App) GetOperation(id string) (models.UIOperation, error) {
@@ -568,7 +675,11 @@ func validarPayloadOperacion(kind, familia string, payload map[string]any) error
 			"appservice":    {"plan", "runtime"},
 			"functions":     {"storage-account", "runtime"},
 			"containerapps": {"environment", "image"},
+<<<<<<< HEAD
 			"vm":            {"image", "size"},
+=======
+			"vm":            {"image", "size", "admin-username", "ssh-key-values"},
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 			"databases":     {"engine", "capacity"},
 			"storage":       {"sku"},
 			"network":       {"address-prefix"},
@@ -685,6 +796,7 @@ func contratoCreacion(familia string, payload map[string]any) (string, map[strin
 		if !valorPermitido(size, "Standard_B2s", "Standard_D2s_v5") {
 			return "", nil, models.NuevoError("vm_tamano", "Selecciona un tamaño de VM admitido.", nil, false)
 		}
+<<<<<<< HEAD
 		parametros["image"], parametros["size"] = image, size
 	case "databases":
 		engine, err := parametroCreacion(payload, "engine")
@@ -713,6 +825,36 @@ func contratoCreacion(familia string, payload map[string]any) (string, map[strin
 			return "", nil, models.NuevoError(
 				"base_datos_capacidad", "La capacidad seleccionada no está admitida.", nil, false)
 		}
+=======
+		usuario, err := parametroCreacion(payload, "admin-username")
+		if err != nil {
+			return "", nil, err
+		}
+		clave, err := parametroCreacion(payload, "ssh-key-values")
+		if err != nil {
+			return "", nil, err
+		}
+		if strings.ContainsAny(usuario, " \t\r\n") ||
+			(!strings.HasPrefix(clave, "ssh-ed25519 ") &&
+				!strings.HasPrefix(clave, "ssh-rsa ") &&
+				!strings.HasPrefix(clave, "ecdsa-sha2-")) {
+			return "", nil, models.NuevoError(
+				"vm_credencial_ssh",
+				"Indica un usuario sin espacios y una clave pública SSH completa.",
+				nil,
+				false,
+			)
+		}
+		parametros["image"], parametros["size"] = image, size
+		parametros["admin-username"], parametros["ssh-key-values"] = usuario, clave
+	case "databases":
+		return "", nil, models.NuevoError(
+			"base_datos_credencial_no_entregable",
+			"La creación está bloqueada hasta disponer de un canal seguro para entregar una contraseña de una sola vez. Crea la base desde Azure y vuelve a administrarla en modo de solo lectura.",
+			nil,
+			false,
+		)
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	case "storage":
 		sku, err := parametroCreacion(payload, "sku")
 		if err != nil {
@@ -825,6 +967,25 @@ func ultimoSegmento(valor string) string {
 		return valor
 	}
 	return segmentos[len(segmentos)-1]
+}
+
+func sitioYSlot(id string) (string, string) {
+	partes := strings.Split(strings.Trim(id, "/"), "/")
+	sitio, slot := "", ""
+	for i, parte := range partes {
+		switch {
+		case strings.EqualFold(parte, "sites") && i+1 < len(partes):
+			sitio = partes[i+1]
+		case strings.EqualFold(parte, "slots") && i+1 < len(partes):
+			slot = partes[i+1]
+		}
+	}
+	return sitio, slot
+}
+
+func slotAplicacion(id string) string {
+	_, slot := sitioYSlot(id)
+	return slot
 }
 
 func puntero(valor float64) *float64 { return &valor }

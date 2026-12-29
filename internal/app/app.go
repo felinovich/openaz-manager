@@ -93,20 +93,9 @@ func (a *App) Startup(ctx context.Context) {
 		a.emitirEvento(evento)
 	})
 	if a.almacen != nil {
-		trabajos, _ := a.almacen.Trabajos(context.Background(), 100)
-		for _, trabajo := range trabajos {
-			if trabajo.Estado == models.TrabajoPendiente || trabajo.Estado == models.TrabajoEjecutando ||
-				trabajo.Estado == models.TrabajoCancelacionPedida {
-				p := models.NuevoError(
-					"estado_reconciliado",
-					"El trabajo quedó pendiente al cerrar la aplicación. No se relanzó; comprueba el estado en Azure.",
-					nil,
-					true,
-				).Problema
-				trabajo.Estado = models.TrabajoEstadoIncierto
-				trabajo.Problema = &p
-				_ = a.almacen.GuardarTrabajo(context.Background(), trabajo, trabajo.PlanID)
-			}
+		trabajos, err := a.almacen.Trabajos(context.Background(), 100)
+		if err == nil {
+			a.trabajos.Restaurar(trabajos)
 		}
 	}
 }
@@ -118,6 +107,22 @@ func (a *App) Cerrar() error {
 	return nil
 }
 
+<<<<<<< HEAD
+=======
+func (a *App) AlmacenDisponible() bool {
+	return a.almacen != nil
+}
+
+func (a *App) errorAlmacen() error {
+	return models.NuevoError(
+		"almacen_no_disponible",
+		"El almacén local SQLite no está disponible; la aplicación sigue en estado degradado y bloquea las operaciones que requieren persistencia.",
+		nil,
+		false,
+	)
+}
+
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 func (a *App) ElegirCarpetaProyecto() (string, error) {
 	ruta, err := runtime.OpenDirectoryDialog(a.contexto(), runtime.OpenDialogOptions{
 		Title:                "Seleccionar carpeta del proyecto",
@@ -430,7 +435,18 @@ func (a *App) IniciarTransferencia(req models.TransferenciaRequest) (models.Trab
 			if err := os.MkdirAll(filepath.Dir(local), 0700); err != nil {
 				return err
 			}
+<<<<<<< HEAD
 			parcial := local + ".openaz-partial"
+=======
+			sufijoParcial, err := idAleatorio("parcial")
+			if err != nil {
+				return err
+			}
+			parcial := filepath.Join(
+				filepath.Dir(local),
+				"."+filepath.Base(local)+"."+sufijoParcial+".openaz-partial",
+			)
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 			archivo, err := os.OpenFile(parcial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			if err != nil {
 				return err
@@ -458,7 +474,11 @@ func (a *App) IniciarTransferencia(req models.TransferenciaRequest) (models.Trab
 			if err := archivo.Close(); err != nil {
 				return err
 			}
+<<<<<<< HEAD
 			if err := os.Rename(parcial, local); err != nil {
+=======
+			if err := reclamarDescarga(parcial, local); err != nil {
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 				return err
 			}
 			limpiar = false
@@ -481,6 +501,25 @@ type progresoLector struct {
 	actualizar func(int64, int64)
 }
 
+<<<<<<< HEAD
+=======
+func reclamarDescarga(parcial, final string) error {
+	if err := os.Link(parcial, final); err != nil {
+		_ = os.Remove(parcial)
+		if os.IsExist(err) {
+			return models.NuevoError(
+				"archivo_destino_existe",
+				"El archivo local apareció durante la descarga. No se reemplazó el destino.",
+				nil,
+				false,
+			)
+		}
+		return err
+	}
+	return os.Remove(parcial)
+}
+
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 func (p *progresoLector) Read(datos []byte) (int, error) {
 	n, err := p.Reader.Read(datos)
 	p.leidos += int64(n)
@@ -595,6 +634,7 @@ func (a *App) ActualizarConfiguracionApp(req models.UISettingsUpdate) ([]models.
 			)
 		}
 	}
+<<<<<<< HEAD
 	if a.almacen == nil {
 		return nil, models.NuevoError(
 			"almacen_no_disponible",
@@ -606,6 +646,10 @@ func (a *App) ActualizarConfiguracionApp(req models.UISettingsUpdate) ([]models.
 	return a.cliente.ActualizarConfiguracionApp(
 		a.contexto(), contexto, req.Changes, req.Deleted, req.SlotSettings,
 		filepath.Dir(a.almacen.Ruta()),
+=======
+	return a.cliente.ActualizarConfiguracionApp(
+		a.contexto(), contexto, req.Changes, req.Deleted, req.SlotSettings,
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	)
 }
 
@@ -621,6 +665,30 @@ func (a *App) EmpaquetarProyecto(req models.EmpaquetarRequest) (models.Paquete, 
 	return deploy.Empaquetar(req, nil)
 }
 
+<<<<<<< HEAD
+=======
+func (a *App) RevisarPublicacion(req models.UIPublicationRequest) (models.RevisionBuild, error) {
+	if a.almacen == nil {
+		return models.RevisionBuild{}, a.errorAlmacen()
+	}
+	rutaProyecto, err := a.proyectoAutorizado(req.ProjectPath)
+	if err != nil {
+		return models.RevisionBuild{}, err
+	}
+	sufijo, err := idAleatorio("revision")
+	if err != nil {
+		return models.RevisionBuild{}, err
+	}
+	directorio := filepath.Join(filepath.Dir(a.almacen.Ruta()), "publicaciones", sufijo)
+	defer os.RemoveAll(directorio)
+	build, err := deploy.PrepararBuildConContexto(a.contexto(), rutaProyecto, req.Language, directorio)
+	if err != nil {
+		return models.RevisionBuild{}, err
+	}
+	return build.Revision(), nil
+}
+
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.TrabajoSnapshot, error) {
 	contextoPreparado := req.Context.Azure()
 	if req.ProfileID != "" {
@@ -699,7 +767,29 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 			false,
 		)
 	}
+<<<<<<< HEAD
 	if strings.TrimSpace(req.Target) != "" && !strings.EqualFold(req.Target, ultimoSegmento(contexto.RecursoID)) {
+=======
+	nombreSitio, ranuraContexto := sitioYRanuraARM(contexto.RecursoID)
+	if ranuraContexto != "" {
+		if req.Slot != "" && !strings.EqualFold(req.Slot, ranuraContexto) {
+			return models.TrabajoSnapshot{}, models.NuevoError(
+				"ranura_cambiada",
+				"La ranura indicada no coincide con el destino ARM preparado.",
+				nil,
+				false,
+			)
+		}
+		req.Slot = ranuraContexto
+	}
+	nombreDestino := ultimoSegmento(contexto.RecursoID)
+	if nombreSitio != "" {
+		nombreDestino = nombreSitio
+	}
+	if strings.TrimSpace(req.Target) != "" &&
+		!strings.EqualFold(req.Target, nombreDestino) &&
+		!strings.EqualFold(req.Target, ultimoSegmento(contexto.RecursoID)) {
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		return models.TrabajoSnapshot{}, models.NuevoError(
 			"destino_cambiado",
 			"El nombre de destino no coincide con el recurso preparado.",
@@ -762,11 +852,43 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 			false,
 		)
 	}
+<<<<<<< HEAD
+=======
+	build, err := deploy.PrepararBuildConContexto(a.contexto(), rutaProyecto, req.Language, directorio)
+	if err != nil {
+		limpiarDirectorio()
+		return models.TrabajoSnapshot{}, err
+	}
+	revision := build.Revision()
+	if revision.RequiereScript &&
+		(!req.BuildReviewed || req.BuildFingerprint == "" || req.BuildFingerprint != revision.Huella) {
+		limpiarDirectorio()
+		return models.TrabajoSnapshot{}, models.NuevoError(
+			"build_revision_requerida",
+			"Revisa la estrategia de compilación derivada por Go y confirma el script del proyecto antes de publicarlo.",
+			nil,
+			false,
+		)
+	}
+	if req.BuildFingerprint != "" && req.BuildFingerprint != revision.Huella {
+		limpiarDirectorio()
+		return models.TrabajoSnapshot{}, models.NuevoError(
+			"build_cambiado",
+			"El proyecto o su estrategia de compilación cambió después de la revisión.",
+			nil,
+			false,
+		)
+	}
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	operacion := models.OperacionRequest{
 		Accion:   "deploy",
 		Familia:  familia,
 		Contexto: contexto,
+<<<<<<< HEAD
 		Nombre:   ultimoSegmento(contexto.RecursoID),
+=======
+		Nombre:   nombreDestino,
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		Slot:     req.Slot,
 	}
 	contextoDestino := contexto
@@ -778,10 +900,13 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 		actualizar func(jobs.ActualizacionTrabajo),
 	) error {
 		defer limpiarDirectorio()
+<<<<<<< HEAD
 		build, err := deploy.PrepararBuildConContexto(ctx, rutaProyecto, req.Language, directorio)
 		if err != nil {
 			return err
 		}
+=======
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		pct := 0.0
 		actualizar(jobs.ActualizacionTrabajo{
 			Hito: "compilacion", Mensaje: "Estrategia de compilación revisada: " + build.Tecnologia,
@@ -909,7 +1034,7 @@ func (a *App) StartPublication(plan models.OperacionPlan, confirmacion models.In
 
 func (a *App) ListLogs(id string) ([]models.EventoTrabajo, error) {
 	if a.almacen == nil {
-		return []models.EventoTrabajo{}, nil
+		return nil, a.errorAlmacen()
 	}
 	return a.almacen.Eventos(a.contexto(), id, 500)
 }
@@ -1006,7 +1131,7 @@ func (a *App) GuardarPerfil(perfil models.PerfilPublicacion) error {
 
 func (a *App) ListarPerfiles(identidadCuenta string) ([]models.PerfilPublicacion, error) {
 	if a.almacen == nil {
-		return []models.PerfilPublicacion{}, nil
+		return nil, a.errorAlmacen()
 	}
 	return a.almacen.ListarPerfiles(a.contexto(), identidadCuenta)
 }
@@ -1020,7 +1145,7 @@ func (a *App) EliminarPerfil(id, identidadCuenta string) error {
 
 func (a *App) ObtenerPreferencia(clave string) (string, error) {
 	if a.almacen == nil {
-		return "", nil
+		return "", a.errorAlmacen()
 	}
 	return a.almacen.ObtenerPreferencia(a.contexto(), clave)
 }
@@ -1034,14 +1159,18 @@ func (a *App) GuardarPreferencia(clave, valor string) error {
 
 func (a *App) AlternarFavorito(contexto models.ContextoAzure, activo bool) error {
 	if a.almacen == nil {
-		return nil
+		return a.errorAlmacen()
 	}
 	return a.almacen.AlternarFavorito(a.contexto(), contexto, activo)
 }
 
 func (a *App) ListarFavoritos(contexto models.ContextoAzure) ([]string, error) {
 	if a.almacen == nil {
+<<<<<<< HEAD
 		return []string{}, nil
+=======
+		return nil, a.errorAlmacen()
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	}
 	return a.almacen.Favoritos(
 		a.contexto(), contexto.CuentaID+"@"+contexto.TenantID, contexto.SuscripcionID,
@@ -1050,7 +1179,11 @@ func (a *App) ListarFavoritos(contexto models.ContextoAzure) ([]string, error) {
 
 func (a *App) ListarRecientes(contexto models.ContextoAzure) ([]string, error) {
 	if a.almacen == nil {
+<<<<<<< HEAD
 		return []string{}, nil
+=======
+		return nil, a.errorAlmacen()
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	}
 	return a.almacen.Recientes(
 		a.contexto(), contexto.CuentaID+"@"+contexto.TenantID, contexto.SuscripcionID,
@@ -1059,7 +1192,7 @@ func (a *App) ListarRecientes(contexto models.ContextoAzure) ([]string, error) {
 
 func (a *App) RegistrarReciente(contexto models.ContextoAzure) error {
 	if a.almacen == nil {
-		return nil
+		return a.errorAlmacen()
 	}
 	return a.almacen.RegistrarReciente(a.contexto(), contexto)
 }
@@ -1286,6 +1419,23 @@ func ultimoSegmento(valor string) string {
 	return segmentos[len(segmentos)-1]
 }
 
+<<<<<<< HEAD
+=======
+func sitioYRanuraARM(id string) (string, string) {
+	partes := strings.Split(strings.Trim(id, "/"), "/")
+	sitio, ranura := "", ""
+	for i, parte := range partes {
+		switch {
+		case strings.EqualFold(parte, "sites") && i+1 < len(partes):
+			sitio = partes[i+1]
+		case strings.EqualFold(parte, "slots") && i+1 < len(partes):
+			ranura = partes[i+1]
+		}
+	}
+	return sitio, ranura
+}
+
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 func familiaDesdeID(id string) string {
 	normalizado := strings.Trim(strings.ToLower(id), "/")
 	segmentos := strings.Split(normalizado, "/")

@@ -44,6 +44,11 @@ type UIResource struct {
 	Tags           map[string]string `json:"tags"`
 }
 
+type UIInventory struct {
+	Resources []UIResource `json:"resources"`
+	Warnings  []Problema   `json:"warnings"`
+}
+
 func (r UIResource) Context() UIResourceContext {
 	return UIResourceContext{
 		Account: r.Account, Tenant: r.Tenant, Subscription: r.Subscription,
@@ -108,6 +113,11 @@ type UIPublicationRequest struct {
 	Slot             string            `json:"slot,omitempty"`
 	ExpectedResponse string            `json:"expectedResponse,omitempty"`
 	ProductionPhrase string            `json:"productionPhrase,omitempty"`
+<<<<<<< HEAD
+=======
+	BuildFingerprint string            `json:"buildFingerprint,omitempty"`
+	BuildReviewed    bool              `json:"buildReviewed,omitempty"`
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 }
 
 type UIOperationEvent struct {

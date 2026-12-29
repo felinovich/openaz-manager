@@ -3,7 +3,10 @@
 package azure
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -61,6 +64,31 @@ func TestRunnerRechazaOrdenNoAdmitidaYSaltos(t *testing.T) {
 	}
 	if _, err := r.Ejecutar(context.Background(), []string{"group", "list\nrm -rf /"}); err == nil {
 		t.Fatal("se admitió un salto de línea")
+	}
+}
+
+func TestRunnerEntregaCuerpoPorStdin(t *testing.T) {
+	ruta := falsoAz(t, `test "$3" = "@-" || exit 7; cat > "$OPENAZ_CUERPO"; printf '{}'`)
+	raiz, err := os.MkdirTemp(".", ".runner-stdin-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(raiz) })
+	destino := filepath.Join(raiz, "cuerpo.json")
+	r := NuevoRunner(Ejecutable{Ruta: ruta})
+	r.Entorno = []string{"OPENAZ_CUERPO=" + destino}
+	_, err = r.EjecutarConEntrada(context.Background(), []string{
+		"rest", "--body", "@-", "--only-show-errors",
+	}, bytes.NewBufferString(`{"secret":"solo-stdin"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contenido, err := os.ReadFile(destino)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contenido) != `{"secret":"solo-stdin"}` {
+		t.Fatalf("stdin incorrecto: %s", contenido)
 	}
 }
 
@@ -132,4 +160,63 @@ func TestPaginacionYContextoAislado(t *testing.T) {
 		!strings.Contains(segunda.Elementos[0].ID, "sub-a") {
 		t.Fatalf("se mezcló el contexto: %#v", segunda.Elementos[0])
 	}
+}
+
+func TestPaginacionSuscripcionesYGruposNoPierdeElementos(t *testing.T) {
+	ruta := falsoAz(t, `cat "$OPENAZ_JSON"`)
+	raiz := filepath.Dir(ruta)
+	cliente := NuevoCliente(NuevoRunner(Ejecutable{Ruta: ruta}))
+	t.Run("suscripciones", func(t *testing.T) {
+		elementos := make([]map[string]any, 201)
+		for i := range elementos {
+			elementos[i] = map[string]any{"id": fmt.Sprintf("sub-%03d", i), "name": fmt.Sprintf("sub-%03d", i)}
+		}
+		datos, _ := json.Marshal(elementos)
+		rutaJSON := filepath.Join(raiz, "suscripciones.json")
+		if err := os.WriteFile(rutaJSON, datos, 0600); err != nil {
+			t.Fatal(err)
+		}
+		runner := cliente.Runner
+		runner.Entorno = []string{"OPENAZ_JSON=" + rutaJSON}
+		primera, err := cliente.Suscripciones(context.Background(), models.PaginaRequest{Limite: 200})
+		if err != nil {
+			t.Fatal(err)
+		}
+		segunda, err := cliente.Suscripciones(context.Background(), models.PaginaRequest{
+			Limite: 200, Continuacion: primera.Continuacion,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(primera.Elementos)+len(segunda.Elementos) != 201 || segunda.Continuacion != "" {
+			t.Fatalf("paginación de suscripciones incompleta: primera=%d segunda=%d", len(primera.Elementos), len(segunda.Elementos))
+		}
+	})
+	t.Run("grupos", func(t *testing.T) {
+		elementos := make([]map[string]any, 201)
+		for i := range elementos {
+			elementos[i] = map[string]any{"id": fmt.Sprintf("rg-%03d", i), "name": fmt.Sprintf("rg-%03d", i)}
+		}
+		datos, _ := json.Marshal(elementos)
+		rutaJSON := filepath.Join(raiz, "grupos.json")
+		if err := os.WriteFile(rutaJSON, datos, 0600); err != nil {
+			t.Fatal(err)
+		}
+		cliente.Runner.Entorno = []string{"OPENAZ_JSON=" + rutaJSON}
+		primera, err := cliente.Grupos(context.Background(), models.PaginaRequest{
+			SuscripcionID: "sub", Limite: 200,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		segunda, err := cliente.Grupos(context.Background(), models.PaginaRequest{
+			SuscripcionID: "sub", Limite: 200, Continuacion: primera.Continuacion,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(primera.Elementos)+len(segunda.Elementos) != 201 || segunda.Continuacion != "" {
+			t.Fatalf("paginación de grupos incompleta: primera=%d segunda=%d", len(primera.Elementos), len(segunda.Elementos))
+		}
+	})
 }

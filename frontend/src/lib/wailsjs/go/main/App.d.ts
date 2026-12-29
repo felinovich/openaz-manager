@@ -28,7 +28,11 @@ export function ListPublicationProfiles(arg1:string):Promise<Array<models.Perfil
 
 export function ListRecent(arg1:models.UIResourceContext):Promise<Array<string>>;
 
+<<<<<<< HEAD
 export function ListResources():Promise<Array<models.UIResource>>;
+=======
+export function ListResources():Promise<models.UIInventory>;
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 
 export function Login(arg1:boolean):Promise<models.UIEnvironment>;
 
@@ -36,6 +40,11 @@ export function Logout(arg1:string):Promise<void>;
 
 export function RegisterRecent(arg1:models.UIResourceContext):Promise<void>;
 
+<<<<<<< HEAD
+=======
+export function ReviewPublication(arg1:models.UIPublicationRequest):Promise<models.RevisionBuild>;
+
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 export function RunOperation(arg1:models.UIOperationRequest):Promise<models.UIOperation>;
 
 export function RunQuery(arg1:models.UIQueryRequest):Promise<models.UIQueryResult>;

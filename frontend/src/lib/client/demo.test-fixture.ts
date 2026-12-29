@@ -2,6 +2,7 @@
 
 import type {
   AzureResource,
+  BuildReview,
   CostSummary,
   Environment,
   FileEntry,
@@ -14,7 +15,8 @@ import type {
   PublicationRequest,
   QueryRequest,
   QueryResult,
-  ResourceContext
+  ResourceContext,
+  ResourceInventory
 } from './types';
 
 const account = 'cuenta.demo@felmabit.example';
@@ -203,8 +205,19 @@ export class DemoClient {
     };
   }
 
-  async listResources(): Promise<AzureResource[]> {
-    return demoResources.map((resource) => ({ ...resource, tags: { ...resource.tags } }));
+  async listResources(): Promise<ResourceInventory> {
+    return {
+      resources: demoResources.map((resource) => ({ ...resource, tags: { ...resource.tags } })),
+      warnings: []
+    };
+  }
+
+  async reviewPublication(_request: PublicationRequest): Promise<BuildReview> {
+    return {
+      tecnologia: 'Prueba local', salida: '<salida privada verificada>', pasos: ['go build'],
+      advertencias: [], huella: 'doble-local', requiereScript: false,
+      limitacionSandbox: 'El doble no ejecuta código ni modifica Azure.'
+    };
   }
 
   async listFiles(_request: FileListRequest): Promise<FileEntry[]> {

@@ -326,6 +326,23 @@ func (s *Store) Trabajos(ctx context.Context, limite int) ([]models.TrabajoSnaps
 	return resultado, filas.Err()
 }
 
+func (s *Store) Trabajo(ctx context.Context, id string) (models.TrabajoSnapshot, error) {
+	var contenido []byte
+	err := s.db.QueryRowContext(ctx, `SELECT contenido FROM operaciones WHERE id=?`, id).Scan(&contenido)
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.TrabajoSnapshot{}, models.NuevoError(
+			"trabajo_no_encontrado", "No se encontró el trabajo en el historial local.", nil, false)
+	}
+	if err != nil {
+		return models.TrabajoSnapshot{}, err
+	}
+	var trabajo models.TrabajoSnapshot
+	if err := json.Unmarshal(contenido, &trabajo); err != nil {
+		return models.TrabajoSnapshot{}, err
+	}
+	return trabajo, nil
+}
+
 func (s *Store) Rotar(ctx context.Context, maxOperaciones, maxEventos int) error {
 	if maxOperaciones <= 0 {
 		maxOperaciones = 200

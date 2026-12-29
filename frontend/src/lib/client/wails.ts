@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import type {
+<<<<<<< HEAD
   AzureResource,
+=======
+  BuildReview,
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
   AppSetting,
   CostSummary,
   Environment,
@@ -18,6 +22,10 @@ import type {
   QueryRequest,
   QueryResult,
   ResourceContext,
+<<<<<<< HEAD
+=======
+  ResourceInventory,
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
   SettingsUpdate
 } from './types';
 
@@ -49,8 +57,12 @@ export class WailsClient implements OpenAzClient {
     return this.app().RunQuery(request);
   }
 
-  listResources(): Promise<AzureResource[]> {
+  listResources(): Promise<ResourceInventory> {
     return this.app().ListResources();
+  }
+
+  reviewPublication(request: PublicationRequest): Promise<BuildReview> {
+    return this.app().ReviewPublication(request);
   }
 
   listFiles(request: FileListRequest): Promise<FileEntry[]> {

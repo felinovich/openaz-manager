@@ -14,9 +14,10 @@ declare global {
     Login(useDeviceCode: boolean): Promise<import('#lib/client/types').Environment>;
     Logout(account: string): Promise<void>;
     RunQuery(request: import('#lib/client/types').QueryRequest): Promise<import('#lib/client/types').QueryResult>;
-    ListResources(): Promise<import('#lib/client/types').AzureResource[]>;
+    ListResources(): Promise<import('#lib/client/types').ResourceInventory>;
     ListFiles(request: import('#lib/client/types').FileListRequest): Promise<import('#lib/client/types').FileEntry[]>;
     RunOperation(request: import('#lib/client/types').OperationRequest): Promise<import('#lib/client/types').Operation>;
+    ReviewPublication(request: import('#lib/client/types').PublicationRequest): Promise<import('#lib/client/types').BuildReview>;
     StartPublication(request: import('#lib/client/types').PublicationRequest): Promise<import('#lib/client/types').Operation>;
     GetOperation(id: string): Promise<import('#lib/client/types').Operation>;
     CancelOperation(id: string): Promise<import('#lib/client/types').Operation>;

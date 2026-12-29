@@ -13,7 +13,11 @@ import (
 	"github.com/felinovich/openaz-manager/internal/models"
 )
 
+<<<<<<< HEAD
 func TestConfiguracionSeEnviaEnArchivoPrivadoSinSecretosEnArgumentos(t *testing.T) {
+=======
+func TestConfiguracionSeEnviaPorStdinSinSecretosEnArgumentosNiFicheros(t *testing.T) {
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	ruta := falsoAz(t, `
 printf '%s\n' "$@" > "$OPENAZ_ARGS"
 case "$1" in
@@ -22,7 +26,12 @@ case "$1" in
     anterior=
     for argumento in "$@"; do
       if [ "$anterior" = "--body" ]; then
+<<<<<<< HEAD
         cat "${argumento#@}" > "$OPENAZ_CUERPO"
+=======
+        [ "$argumento" = "@-" ] || exit 7
+        cat > "$OPENAZ_CUERPO"
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
         break
       fi
       anterior="$argumento"
@@ -51,7 +60,10 @@ esac`)
 		map[string]string{"API_SECRET": "valor-super-secreto"},
 		nil,
 		nil,
+<<<<<<< HEAD
 		raiz,
+=======
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -77,4 +89,14 @@ esac`)
 		enviado.Properties["API_SECRET"] != "valor-super-secreto" {
 		t.Fatalf("la actualización no conservó variables no modificadas: %#v", enviado)
 	}
+<<<<<<< HEAD
+=======
+	coincidencias, err := filepath.Glob(filepath.Join(raiz, "cuerpo-configuracion-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(coincidencias) != 0 {
+		t.Fatalf("la configuración dejó un cuerpo temporal: %v", coincidencias)
+	}
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 }

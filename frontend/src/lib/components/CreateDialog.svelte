@@ -11,13 +11,14 @@
     family: ResourceFamily;
     icon: string;
     description: string;
+    available?: boolean;
   }
   const families: FamilyOption[] = [
     { family: 'App Services', icon: 'globe', description: 'Aplicación web, API o sitio estático' },
     { family: 'Functions', icon: 'bolt', description: 'Código por eventos o HTTP' },
     { family: 'Container Apps', icon: 'server', description: 'Contenedor y revisiones' },
     { family: 'Máquinas virtuales', icon: 'server', description: 'Windows o Linux con red' },
-    { family: 'Bases de datos', icon: 'database', description: 'Azure SQL, PostgreSQL o MySQL' },
+    { family: 'Bases de datos', icon: 'database', description: 'No disponible: falta una entrega segura de contraseña de una sola vez.', available: false },
     { family: 'Almacenamiento', icon: 'folder', description: 'Blob Storage y Azure Files' },
     { family: 'Redes', icon: 'network', description: 'VNet, IP y seguridad' },
     { family: 'Key Vault', icon: 'key', description: 'Secretos, claves y certificados' }
@@ -36,6 +37,11 @@
   let databaseCapacity = '2-vcore-general-purpose';
   let vmImage = 'Ubuntu2404';
   let vmSize = 'Standard_B2s';
+<<<<<<< HEAD
+=======
+  let vmAdminUser = 'openazadmin';
+  let vmSshPublicKey = '';
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
   let redundancy = 'Standard_LRS';
   let addressPrefix = '10.0.0.0/16';
   let reviewed = false;
@@ -47,7 +53,11 @@
     (family !== 'App Services' || (Boolean(plan.trim()) && Boolean(runtime.trim()))) &&
     (family !== 'Functions' || (Boolean(storage.trim()) && Boolean(functionRuntime.trim()))) &&
     (family !== 'Container Apps' || (Boolean(environment.trim()) && Boolean(image.trim()))) &&
+<<<<<<< HEAD
     (family !== 'Máquinas virtuales' || (Boolean(vmImage.trim()) && Boolean(vmSize.trim()))) &&
+=======
+    (family !== 'Máquinas virtuales' || (Boolean(vmImage.trim()) && Boolean(vmSize.trim()) && Boolean(vmAdminUser.trim()) && /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-)/.test(vmSshPublicKey.trim()))) &&
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
     Boolean(group.trim() && location.trim());
 
   async function create(): Promise<void> {
@@ -96,7 +106,14 @@
     if (family === 'Functions') Object.assign(payload, { 'storage-account': storage, runtime: functionRuntime });
     if (family === 'Container Apps') Object.assign(payload, { environment, image });
     if (family === 'Bases de datos') Object.assign(payload, { engine: databaseEngine, capacity: databaseCapacity });
+<<<<<<< HEAD
     if (family === 'Máquinas virtuales') Object.assign(payload, { image: vmImage, size: vmSize });
+=======
+    if (family === 'Máquinas virtuales') Object.assign(payload, {
+      image: vmImage, size: vmSize, 'admin-username': vmAdminUser,
+      'ssh-key-values': vmSshPublicKey
+    });
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
     if (family === 'Almacenamiento') Object.assign(payload, { sku: redundancy });
     if (family === 'Redes') Object.assign(payload, { 'address-prefix': addressPrefix });
     busy = true;
@@ -125,7 +142,7 @@
   {#if !family}
     <div class="family-grid">
       {#each families as option}
-        <button type="button" onclick={() => family = option.family}><span><Icon name={option.icon} size={25} /></span><strong>{option.family}</strong><small>{option.description}</small></button>
+        <button type="button" disabled={option.available === false} title={option.available === false ? option.description : undefined} onclick={() => family = option.family}><span><Icon name={option.icon} size={25} /></span><strong>{option.family}</strong><small>{option.description}</small></button>
       {/each}
     </div>
   {:else}
@@ -147,7 +164,11 @@
       {:else if family === 'Container Apps'}
         <div class="form-grid"><label>Entorno existente<input bind:value={environment} placeholder="Nombre del entorno" required /></label><label>Imagen<input bind:value={image} placeholder="registro/imagen:etiqueta" required /></label></div>
       {:else if family === 'Máquinas virtuales'}
+<<<<<<< HEAD
         <div class="form-grid"><label>Imagen<select bind:value={vmImage}><option value="Ubuntu2404">Ubuntu 24.04 LTS</option><option value="Ubuntu2204">Ubuntu 22.04 LTS</option></select></label><label>Tamaño<select bind:value={vmSize}><option>Standard_B2s</option><option>Standard_D2s_v5</option></select></label></div>
+=======
+        <div class="form-grid"><label>Imagen<select bind:value={vmImage}><option value="Ubuntu2404">Ubuntu 24.04 LTS</option><option value="Ubuntu2204">Ubuntu 22.04 LTS</option></select></label><label>Tamaño<select bind:value={vmSize}><option>Standard_B2s</option><option>Standard_D2s_v5</option></select></label><label>Usuario administrador<input bind:value={vmAdminUser} autocomplete="username" required /></label><label>Clave pública SSH<textarea bind:value={vmSshPublicKey} placeholder="ssh-ed25519 AAAA… nombre" required></textarea><small>Solo se acepta una clave pública proporcionada explícitamente. OpenAz no genera ni conserva claves privadas.</small></label></div>
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
       {:else if family === 'Almacenamiento'}
         <div class="form-grid"><label>SKU<select bind:value={redundancy}><option>Standard_LRS</option><option>Standard_ZRS</option><option>Standard_GRS</option></select></label><label>Acceso<select><option>Privado por defecto; ajustar después</option></select></label></div>
       {:else if family === 'Redes'}

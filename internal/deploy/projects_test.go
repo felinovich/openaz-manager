@@ -10,6 +10,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+<<<<<<< HEAD
+=======
+	"runtime"
+	"strconv"
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +38,8 @@ func proyectoPrueba(t *testing.T) (string, string) {
 
 func TestInspeccionarYEmpaquetarSinEjecutarProyecto(t *testing.T) {
 	base, raiz := proyectoPrueba(t)
+	base, _ = filepath.Abs(base)
+	raiz, _ = filepath.Abs(raiz)
 	archivos := map[string]string{
 		"go.mod":             "module prueba\n",
 		"main.go":            "package main\nfunc main(){ panic(\"no ejecutar\") }\n",
@@ -84,6 +91,10 @@ func TestPrepararBuildCopiaProyectoAUnaRaizPrivada(t *testing.T) {
 		t.Fatal(err)
 	}
 	privado := filepath.Join(filepath.Dir(raiz), "privado")
+<<<<<<< HEAD
+=======
+	privado, _ = filepath.Abs(privado)
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	plan, err := PrepararBuild(raiz, "Node.js", privado)
 	if err != nil {
 		t.Fatal(err)
@@ -180,4 +191,103 @@ func TestVerificarSaludDistingue200EsperaAgotadaYRespuestaInesperada(t *testing.
 			t.Fatalf("espera agotada no se distinguió: resultado=%#v error=%v", resultado, err)
 		}
 	})
+}
+
+func TestBuildNoHeredaSecretosYConservaEntornoMinimo(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("El doble de proceso usa scripts POSIX.")
+	}
+	base, raiz := proyectoPrueba(t)
+	base, _ = filepath.Abs(base)
+	raiz, _ = filepath.Abs(raiz)
+	bin := filepath.Join(base, "bin")
+	if err := os.MkdirAll(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	goFalso := filepath.Join(bin, "go")
+	if err := os.WriteFile(goFalso, []byte("#!/bin/sh\n[ -n \"$PATH\" ] && [ -n \"$HOME\" ] && [ -z \"$SECRETO_BUILD\" ]\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("SECRETO_BUILD", "no-heredar")
+	plan := PlanBuild{Tecnologia: "Go", Pasos: []PasoBuild{{
+		Nombre: "go build", Ejecutable: "go", Argumentos: []string{"build", "-trimpath", "-o", filepath.Join(base, "app"), "."},
+		Directorio: raiz,
+	}}}
+	if err := EjecutarBuild(context.Background(), plan, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBuildCancelaArbolCompletoEnUnix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("La terminación Job Object se valida por compilación cruzada.")
+	}
+	base, raiz := proyectoPrueba(t)
+	base, _ = filepath.Abs(base)
+	raiz, _ = filepath.Abs(raiz)
+	bin := filepath.Join(base, "bin")
+	if err := os.MkdirAll(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	goFalso := filepath.Join(bin, "go")
+	script := "#!/bin/sh\n/bin/sleep 30 &\necho \"HIJO:$!\"\nwait\n"
+	if err := os.WriteFile(goFalso, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithCancel(context.Background())
+	hijo := make(chan int, 1)
+	errBuild := make(chan error, 1)
+	go func() {
+		errBuild <- EjecutarBuild(ctx, PlanBuild{Tecnologia: "Go", Pasos: []PasoBuild{{
+			Nombre: "go build", Ejecutable: "go",
+			Argumentos: []string{"build", "-trimpath", "-o", filepath.Join(base, "app"), "."},
+			Directorio: raiz,
+		}}}, func(linea string) {
+			if strings.HasPrefix(linea, "go build: HIJO:") {
+				pid, err := strconv.Atoi(strings.TrimPrefix(linea, "go build: HIJO:"))
+				if err == nil {
+					hijo <- pid
+					cancel()
+				}
+			}
+		})
+	}()
+	pid := <-hijo
+	if err := <-errBuild; err == nil {
+		t.Fatal("la cancelación del build se informó como éxito")
+	}
+	deadline := time.Now().Add(time.Second)
+	for procesoActivo(pid) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if procesoActivo(pid) {
+		t.Fatalf("el proceso hijo %d sobrevivió a la cancelación", pid)
+	}
+}
+
+func TestRevisionBuildDetectaCambioDelScript(t *testing.T) {
+	_, raiz := proyectoPrueba(t)
+	paquete := filepath.Join(raiz, "package.json")
+	if err := os.WriteFile(paquete, []byte(`{"scripts":{"build":"echo uno"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan1, err := PrepararBuild(raiz, "Node.js", filepath.Join(filepath.Dir(raiz), "revision-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan1.Revision().RequiereScript {
+		t.Fatal("no se señaló que la compilación ejecuta un script del proyecto")
+	}
+	if err := os.WriteFile(paquete, []byte(`{"scripts":{"build":"echo dos"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan2, err := PrepararBuild(raiz, "Node.js", filepath.Join(filepath.Dir(raiz), "revision-2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan1.Revision().Huella == plan2.Revision().Huella {
+		t.Fatal("la huella no detectó el cambio del script")
+	}
 }

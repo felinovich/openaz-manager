@@ -35,8 +35,17 @@
         dispatch({ type: 'replace-operation', operation: current });
       }
       if (current.state === 'completed') {
+<<<<<<< HEAD
         const resources = await client.listResources();
         dispatch({ type: 'environment-loaded', environment: $appState.environment, resources });
+=======
+        const inventory = await client.listResources();
+        const resources = inventory.resources;
+        dispatch({ type: 'environment-loaded', environment: $appState.environment, resources });
+        if (inventory.warnings.length > 0) {
+          dispatch({ type: 'set-message', message: `Inventario parcial: ${inventory.warnings.map((warning) => warning.mensaje).join(' ')}` });
+        }
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
       }
       dispatch({ type: 'set-message', message: current.message });
     } catch (error) {
@@ -51,7 +60,11 @@
   <section class="resource-header">
     <div class="breadcrumb"><span>{$selectedResource.subscription}</span><span>/</span><span>{$selectedResource.family}</span><span>/</span><strong>{$selectedResource.name}</strong></div>
     <div class="resource-title-row">
+<<<<<<< HEAD
       <div class="resource-title"><span class="resource-globe"><Icon name="globe" size={34} strokeWidth={2} /></span><h1>{$selectedResource.name}</h1><StatusChip tone={$selectedResource.state === 'running' ? 'success' : 'neutral'} text={$selectedResource.state === 'running' ? 'En ejecución' : 'Detenido'} /><StatusChip tone={$selectedResource.environment === 'Producción' ? 'warning' : 'info'} text={$selectedResource.environment} /></div>
+=======
+      <div class="resource-title"><span class="resource-globe"><Icon name="globe" size={34} strokeWidth={2} /></span><h1>{$selectedResource.name}</h1><StatusChip tone={$selectedResource.state === 'running' ? 'success' : $selectedResource.state === 'degraded' ? 'warning' : 'neutral'} text={$selectedResource.state === 'running' ? 'En ejecución' : $selectedResource.state === 'stopped' ? 'Detenido' : $selectedResource.state === 'degraded' ? 'Degradado' : 'Estado desconocido'} /><StatusChip tone={$selectedResource.environment === 'Producción' ? 'warning' : 'info'} text={$selectedResource.environment} /></div>
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
       <div class="publish-actions"><button class="button primary" type="button" onclick={() => { dispatch({ type: 'set-publication-profile', profile: null }); dispatch({ type: 'open-dialog', dialog: 'publish' }); }}><Icon name="upload" size={18} /> Publicar</button><button class="button primary split" type="button" aria-label="Opciones de publicación" onclick={() => dispatch({ type: 'select-tab', tab: 'Publicaciones' })}><Icon name="chevron-down" size={17} /></button></div>
     </div>
     <div class="resource-actions">

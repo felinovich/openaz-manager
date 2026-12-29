@@ -54,6 +54,16 @@ export interface AzureResource {
   tags: Record<string, string>;
 }
 
+export interface ResourceInventory {
+  resources: AzureResource[];
+  warnings: Array<{
+    codigo: string;
+    mensaje: string;
+    detalle?: string;
+    reintento: boolean;
+  }>;
+}
+
 export interface FileEntry {
   name: string;
   kind: 'folder' | 'file';
@@ -126,6 +136,21 @@ export interface PublicationRequest {
   slot?: string;
   expectedResponse?: string;
   productionPhrase?: string;
+<<<<<<< HEAD
+=======
+  buildFingerprint?: string;
+  buildReviewed?: boolean;
+}
+
+export interface BuildReview {
+  tecnologia: string;
+  salida: string;
+  pasos: string[];
+  advertencias?: string[];
+  huella: string;
+  requiereScript: boolean;
+  limitacionSandbox: string;
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 }
 
 export interface PublicationProfile {
@@ -201,7 +226,8 @@ export interface OpenAzClient {
   login(useDeviceCode: boolean): Promise<Environment>;
   logout(account: string): Promise<void>;
   runQuery(request: QueryRequest): Promise<QueryResult>;
-  listResources(): Promise<AzureResource[]>;
+  listResources(): Promise<ResourceInventory>;
+  reviewPublication(request: PublicationRequest): Promise<BuildReview>;
   listFiles(request: FileListRequest): Promise<FileEntry[]>;
   runOperation(request: OperationRequest): Promise<Operation>;
   startPublication(request: PublicationRequest): Promise<Operation>;

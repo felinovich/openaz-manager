@@ -79,6 +79,51 @@ export namespace models {
 		    return a;
 		}
 	}
+<<<<<<< HEAD
+=======
+	export class Problema {
+	    codigo: string;
+	    mensaje: string;
+	    detalle?: string;
+	    reintento: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new Problema(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.codigo = source["codigo"];
+	        this.mensaje = source["mensaje"];
+	        this.detalle = source["detalle"];
+	        this.reintento = source["reintento"];
+	    }
+	}
+	export class RevisionBuild {
+	    tecnologia: string;
+	    salida?: string;
+	    pasos: string[];
+	    advertencias?: string[];
+	    huella: string;
+	    requiereScript: boolean;
+	    limitacionSandbox: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RevisionBuild(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tecnologia = source["tecnologia"];
+	        this.salida = source["salida"];
+	        this.pasos = source["pasos"];
+	        this.advertencias = source["advertencias"];
+	        this.huella = source["huella"];
+	        this.requiereScript = source["requiereScript"];
+	        this.limitacionSandbox = source["limitacionSandbox"];
+	    }
+	}
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	export class UIAppSetting {
 	    name: string;
 	    value: string;
@@ -240,6 +285,83 @@ export namespace models {
 	        this.path = source["path"];
 	    }
 
+<<<<<<< HEAD
+=======
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class UIResource {
+	    id: string;
+	    name: string;
+	    type: string;
+	    family: string;
+	    location: string;
+	    resourceGroup: string;
+	    subscription: string;
+	    subscriptionId: string;
+	    account: string;
+	    tenant: string;
+	    state: string;
+	    environment: string;
+	    url?: string;
+	    plan?: string;
+	    runtime?: string;
+	    tags: Record<string, string>;
+
+	    static createFrom(source: any = {}) {
+	        return new UIResource(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.type = source["type"];
+	        this.family = source["family"];
+	        this.location = source["location"];
+	        this.resourceGroup = source["resourceGroup"];
+	        this.subscription = source["subscription"];
+	        this.subscriptionId = source["subscriptionId"];
+	        this.account = source["account"];
+	        this.tenant = source["tenant"];
+	        this.state = source["state"];
+	        this.environment = source["environment"];
+	        this.url = source["url"];
+	        this.plan = source["plan"];
+	        this.runtime = source["runtime"];
+	        this.tags = source["tags"];
+	    }
+	}
+	export class UIInventory {
+	    resources: UIResource[];
+	    warnings: Problema[];
+
+	    static createFrom(source: any = {}) {
+	        return new UIInventory(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.resources = this.convertValues(source["resources"], UIResource);
+	        this.warnings = this.convertValues(source["warnings"], Problema);
+	    }
+
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -462,6 +584,7 @@ export namespace models {
 	export class UIPublicationRequest {
 	    context: UIResourceContext;
 	    profile: string;
+	    profileId?: string;
 	    projectPath: string;
 	    language: string;
 	    target: string;
@@ -470,8 +593,15 @@ export namespace models {
 	    verify: boolean;
 	    verificationPath: string;
 	    slot?: string;
+<<<<<<< HEAD
 	    confirmed: boolean;
 	    productionPhrase?: string;
+=======
+	    expectedResponse?: string;
+	    productionPhrase?: string;
+	    buildFingerprint?: string;
+	    buildReviewed?: boolean;
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 
 	    static createFrom(source: any = {}) {
 	        return new UIPublicationRequest(source);
@@ -481,6 +611,7 @@ export namespace models {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.context = this.convertValues(source["context"], UIResourceContext);
 	        this.profile = source["profile"];
+	        this.profileId = source["profileId"];
 	        this.projectPath = source["projectPath"];
 	        this.language = source["language"];
 	        this.target = source["target"];
@@ -489,8 +620,15 @@ export namespace models {
 	        this.verify = source["verify"];
 	        this.verificationPath = source["verificationPath"];
 	        this.slot = source["slot"];
+<<<<<<< HEAD
 	        this.confirmed = source["confirmed"];
 	        this.productionPhrase = source["productionPhrase"];
+=======
+	        this.expectedResponse = source["expectedResponse"];
+	        this.productionPhrase = source["productionPhrase"];
+	        this.buildFingerprint = source["buildFingerprint"];
+	        this.buildReviewed = source["buildReviewed"];
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -557,6 +695,7 @@ export namespace models {
 	        this.output = source["output"];
 	    }
 	}
+<<<<<<< HEAD
 	export class UIResource {
 	    id: string;
 	    name: string;
@@ -574,30 +713,47 @@ export namespace models {
 	    plan?: string;
 	    runtime?: string;
 	    tags: Record<string, string>;
+=======
+
+
+	export class UISettingsUpdate {
+	    context: UIResourceContext;
+	    changes: Record<string, string>;
+	    deleted?: string[];
+	    slotSettings?: Record<string, boolean>;
+	    productionPhrase?: string;
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 
 	    static createFrom(source: any = {}) {
-	        return new UIResource(source);
+	        return new UISettingsUpdate(source);
 	    }
 
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.type = source["type"];
-	        this.family = source["family"];
-	        this.location = source["location"];
-	        this.resourceGroup = source["resourceGroup"];
-	        this.subscription = source["subscription"];
-	        this.subscriptionId = source["subscriptionId"];
-	        this.account = source["account"];
-	        this.tenant = source["tenant"];
-	        this.state = source["state"];
-	        this.environment = source["environment"];
-	        this.url = source["url"];
-	        this.plan = source["plan"];
-	        this.runtime = source["runtime"];
-	        this.tags = source["tags"];
+	        this.context = this.convertValues(source["context"], UIResourceContext);
+	        this.changes = source["changes"];
+	        this.deleted = source["deleted"];
+	        this.slotSettings = source["slotSettings"];
+	        this.productionPhrase = source["productionPhrase"];
 	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 	export class UISettingsUpdate {

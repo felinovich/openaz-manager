@@ -35,8 +35,20 @@
 
   async function refreshResources(): Promise<void> {
     try {
+<<<<<<< HEAD
       const resources = await client.listResources();
       dispatch({ type: 'environment-loaded', environment: $appState.environment, resources });
+=======
+      const inventory = await client.listResources();
+      const resources = inventory.resources;
+      dispatch({ type: 'environment-loaded', environment: $appState.environment, resources });
+      if (inventory.warnings.length > 0) {
+        dispatch({
+          type: 'set-message',
+          message: `Inventario parcial: ${inventory.warnings.map((warning) => warning.mensaje).join(' ')}`
+        });
+      }
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
       const selected = resources.find((resource) => resource.id === $appState.selectedResourceId) ?? resources[0];
       if (selected) {
         const [favorites, recent] = await Promise.all([

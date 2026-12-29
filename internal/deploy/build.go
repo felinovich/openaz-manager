@@ -5,6 +5,10 @@ package deploy
 import (
 	"bufio"
 	"context"
+<<<<<<< HEAD
+=======
+	"crypto/sha256"
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,12 +16,17 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+<<<<<<< HEAD
+=======
+	"sort"
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	"strings"
 
 	"github.com/felinovich/openaz-manager/internal/models"
 )
 
 type PasoBuild struct {
+<<<<<<< HEAD
 	Nombre     string
 	Ejecutable string
 	Argumentos []string
@@ -34,6 +43,29 @@ type PlanBuild struct {
 	Advertencias []string
 }
 
+=======
+	Nombre          string
+	Ejecutable      string
+	Argumentos      []string
+	Directorio      string
+	Entorno         []string
+	Salida          string
+	Remoto          bool
+	Script          string
+	EjecutaProyecto bool
+}
+
+type PlanBuild struct {
+	Tecnologia       string
+	Salida           string
+	Pasos            []PasoBuild
+	Advertencias     []string
+	huellaManifiesto string
+}
+
+const LimitacionSandbox = "El proceso local usa árbol aislado por control de procesos, pero no aplica un sandbox completo del sistema operativo: debe ejecutarse en una cuenta sin privilegios administrativos y con aislamiento de red/archivos externo."
+
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 func PrepararBuild(raiz, tecnologia, destino string) (PlanBuild, error) {
 	return PrepararBuildConContexto(context.Background(), raiz, tecnologia, destino)
 }
@@ -43,6 +75,13 @@ func PrepararBuildConContexto(ctx context.Context, raiz, tecnologia, destino str
 	if err != nil {
 		return PlanBuild{}, err
 	}
+<<<<<<< HEAD
+=======
+	destino, err = filepath.Abs(destino)
+	if err != nil {
+		return PlanBuild{}, err
+	}
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	seleccionada, err := tecnologiaParaBuild(inspeccion, tecnologia)
 	if err != nil {
 		return PlanBuild{}, err
@@ -54,6 +93,12 @@ func PrepararBuildConContexto(ctx context.Context, raiz, tecnologia, destino str
 	directorioSalida := filepath.Join(destino, "build")
 	plan := PlanBuild{Tecnologia: seleccionada.Nombre, Salida: seleccionada.Salida}
 	absManifiesto := filepath.Join(raizTrabajo, filepath.FromSlash(seleccionada.Manifiesto))
+<<<<<<< HEAD
+=======
+	if datosManifiesto, err := os.ReadFile(absManifiesto); err == nil {
+		plan.huellaManifiesto = fmt.Sprintf("%x", sha256.Sum256(datosManifiesto))
+	}
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	subproyecto := filepath.Dir(absManifiesto)
 	normalizarSalida := func(valor string) string {
 		return filepath.Clean(filepath.Join(subproyecto, filepath.FromSlash(valor)))
@@ -72,10 +117,18 @@ func PrepararBuildConContexto(ctx context.Context, raiz, tecnologia, destino str
 	case segun == ".net":
 		plan.Salida = directorioSalida
 		plan.Pasos = []PasoBuild{{
+<<<<<<< HEAD
 			Nombre:     "dotnet publish",
 			Ejecutable: "dotnet",
 			Argumentos: []string{"publish", absManifiesto, "-c", "Release", "-o", directorioSalida, "--runtime", "linux-x64", "--self-contained", "false"},
 			Directorio: subproyecto,
+=======
+			Nombre:          "dotnet publish",
+			Ejecutable:      "dotnet",
+			Argumentos:      []string{"publish", absManifiesto, "-c", "Release", "-o", directorioSalida, "--runtime", "linux-x64", "--self-contained", "false"},
+			Directorio:      subproyecto,
+			EjecutaProyecto: true,
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		}}
 	case segun == "node.js":
 		comandos, salida, advertencias, err := buildNode(subproyecto)
@@ -93,12 +146,23 @@ func PrepararBuildConContexto(ctx context.Context, raiz, tecnologia, destino str
 		if strings.Contains(segun, "gradle") {
 			ejecutable, args, nombre = "gradle", []string{"build"}, "Gradle build"
 		}
+<<<<<<< HEAD
 		plan.Pasos = []PasoBuild{{Nombre: nombre, Ejecutable: ejecutable, Argumentos: args, Directorio: subproyecto}}
+=======
+		plan.Pasos = []PasoBuild{{
+			Nombre: nombre, Ejecutable: ejecutable, Argumentos: args,
+			Directorio: subproyecto, EjecutaProyecto: true,
+		}}
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	case segun == "flutter":
 		plan.Salida = normalizarSalida(seleccionada.Salida)
 		plan.Pasos = []PasoBuild{{
 			Nombre: "flutter build web", Ejecutable: "flutter",
 			Argumentos: []string{"build", "web", "--release"}, Directorio: subproyecto,
+<<<<<<< HEAD
+=======
+			EjecutaProyecto: true,
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		}}
 	case segun == "html estático":
 		plan.Salida = subproyecto
@@ -156,6 +220,10 @@ func copiarFuente(ctx context.Context, origen, destino string) error {
 		if ruta == origen {
 			return nil
 		}
+<<<<<<< HEAD
+=======
+
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		rel, err := filepath.Rel(origen, ruta)
 		if err != nil {
 			return err
@@ -209,8 +277,156 @@ func copiarFuente(ctx context.Context, origen, destino string) error {
 	})
 }
 
+<<<<<<< HEAD
 func EjecutarBuild(ctx context.Context, plan PlanBuild, log func(string)) error {
 	for _, paso := range plan.Pasos {
+=======
+func (p PlanBuild) Revision() models.RevisionBuild {
+	pasos := make([]string, 0, len(p.Pasos))
+	var canon strings.Builder
+	canon.WriteString(strings.ToLower(strings.TrimSpace(p.Tecnologia)))
+	canon.WriteString("\nmanifiesto\x00")
+	canon.WriteString(p.huellaManifiesto)
+	requiereScript := false
+	for _, paso := range p.Pasos {
+		linea := paso.Ejecutable
+		argumentos := make([]string, 0, len(paso.Argumentos))
+		for _, argumento := range paso.Argumentos {
+			normalizado := argumento
+			if filepath.IsAbs(argumento) {
+				normalizado = "<ruta>/" + filepath.Base(argumento)
+			}
+			argumentos = append(argumentos, normalizado)
+		}
+		if len(argumentos) > 0 {
+			linea += " " + strings.Join(argumentos, " ")
+		}
+		pasos = append(pasos, linea)
+		canon.WriteByte('\n')
+		canon.WriteString(paso.Ejecutable)
+		canon.WriteByte('\n')
+		canon.WriteString(strings.Join(argumentos, "\x00"))
+		if paso.Script != "" || paso.EjecutaProyecto {
+			requiereScript = true
+		}
+		if paso.Script != "" {
+			pasos = append(pasos, "script de package.json: "+models.Depurar(paso.Script))
+			canon.WriteString("\nscript\x00")
+			canon.WriteString(paso.Script)
+		}
+	}
+	huella := fmt.Sprintf("%x", sha256.Sum256([]byte(canon.String())))
+	return models.RevisionBuild{
+		Tecnologia: p.Tecnologia, Salida: "<salida privada verificada>", Pasos: pasos,
+		Advertencias: append([]string(nil), p.Advertencias...), Huella: huella,
+		RequiereScript: requiereScript, LimitacionSandbox: LimitacionSandbox,
+	}
+}
+
+func entornoBuild(explicito []string) []string {
+	permitidas := map[string]bool{
+		"PATH": true, "HOME": true, "TMPDIR": true, "TMP": true, "TEMP": true,
+		"LANG": true, "LC_ALL": true, "SYSTEMROOT": true, "WINDIR": true,
+		"COMSPEC": true, "PATHEXT": true, "USERPROFILE": true, "APPDATA": true,
+		"LOCALAPPDATA": true, "HOMEDRIVE": true, "HOMEPATH": true,
+	}
+	permitidasExplicitas := map[string]bool{"CI": true, "GOOS": true, "GOARCH": true, "CGO_ENABLED": true}
+	claves := make([]string, 0, len(permitidas)+len(explicito))
+	valores := map[string]string{}
+	for clave := range permitidas {
+		if valor, ok := os.LookupEnv(clave); ok && valor != "" {
+			valores[clave] = valor
+			claves = append(claves, clave)
+		}
+	}
+	if valores["HOME"] == "" && valores["USERPROFILE"] != "" {
+		valores["HOME"] = valores["USERPROFILE"]
+		claves = append(claves, "HOME")
+	}
+	for _, entrada := range explicito {
+		clave, valor, ok := strings.Cut(entrada, "=")
+		clave = strings.TrimSpace(clave)
+		if !ok || !permitidasExplicitas[clave] || strings.ContainsAny(valor, "\r\n\x00") {
+			continue
+		}
+		if _, existe := valores[clave]; !existe {
+			claves = append(claves, clave)
+		}
+		valores[clave] = valor
+	}
+	sort.Strings(claves)
+	resultado := make([]string, 0, len(claves))
+	for _, clave := range claves {
+		resultado = append(resultado, clave+"="+valores[clave])
+	}
+	return resultado
+}
+
+func validarPasoBuild(paso PasoBuild) error {
+	ejecutable := strings.TrimSpace(paso.Ejecutable)
+	if ejecutable == "" || filepath.Base(ejecutable) != ejecutable ||
+		!map[string]bool{
+			"go": true, "dotnet": true, "npm": true, "pnpm": true, "yarn": true,
+			"mvn": true, "gradle": true, "flutter": true,
+		}[ejecutable] {
+		return models.NuevoError("build_ejecutable", "La estrategia intenta ejecutar una herramienta local no admitida.", nil, false)
+	}
+	if strings.TrimSpace(paso.Directorio) == "" || !filepath.IsAbs(paso.Directorio) {
+		return models.NuevoError("build_directorio", "La estrategia no tiene una raíz de trabajo absoluta y revisable.", nil, false)
+	}
+	for _, argumento := range paso.Argumentos {
+		if argumento == "" || strings.ContainsAny(argumento, "\r\n\x00") {
+			return models.NuevoError("build_argumento", "La estrategia contiene un argumento no válido.", nil, false)
+		}
+	}
+	valido := false
+	switch ejecutable {
+	case "go":
+		valido = len(paso.Argumentos) == 5 && paso.Argumentos[0] == "build" &&
+			paso.Argumentos[1] == "-trimpath" && paso.Argumentos[2] == "-o" && paso.Argumentos[4] == "."
+	case "dotnet":
+		valido = len(paso.Argumentos) == 10 && paso.Argumentos[0] == "publish" &&
+			paso.Argumentos[2] == "-c" && paso.Argumentos[3] == "Release" &&
+			paso.Argumentos[4] == "-o" && paso.Argumentos[6] == "--runtime" &&
+			paso.Argumentos[7] == "linux-x64" && paso.Argumentos[8] == "--self-contained" &&
+			paso.Argumentos[9] == "false"
+	case "npm":
+		valido = secuenciaBuildExacta(paso.Argumentos, "run", "build") ||
+			secuenciaBuildExacta(paso.Argumentos, "install", "--ignore-scripts") ||
+			secuenciaBuildExacta(paso.Argumentos, "ci", "--ignore-scripts")
+	case "pnpm", "yarn":
+		valido = secuenciaBuildExacta(paso.Argumentos, "run", "build") ||
+			secuenciaBuildExacta(paso.Argumentos, "install", "--frozen-lockfile", "--ignore-scripts")
+	case "mvn":
+		valido = secuenciaBuildExacta(paso.Argumentos, "--batch-mode", "package", "-DskipTests")
+	case "gradle":
+		valido = secuenciaBuildExacta(paso.Argumentos, "build")
+	case "flutter":
+		valido = secuenciaBuildExacta(paso.Argumentos, "build", "web", "--release")
+	}
+	if !valido {
+		return models.NuevoError("build_comando", "La combinación de herramienta y argumentos no coincide con una estrategia permitida.", nil, false)
+	}
+	return nil
+}
+
+func secuenciaBuild(actual []string, esperada ...string) bool {
+	if len(actual) < len(esperada) {
+		return false
+	}
+	return strings.Join(actual[:len(esperada)], "\x00") == strings.Join(esperada, "\x00")
+}
+
+func secuenciaBuildExacta(actual []string, esperada ...string) bool {
+	return len(actual) == len(esperada) && secuenciaBuild(actual, esperada...)
+}
+
+func EjecutarBuild(ctx context.Context, plan PlanBuild, log func(string)) error {
+	for _, paso := range plan.Pasos {
+		if err := validarPasoBuild(paso); err != nil {
+			return err
+		}
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		executable, err := exec.LookPath(paso.Ejecutable)
 		if err != nil {
 			return models.NuevoError(
@@ -222,16 +438,42 @@ func EjecutarBuild(ctx context.Context, plan PlanBuild, log func(string)) error 
 		}
 		cmd := exec.CommandContext(ctx, executable, paso.Argumentos...)
 		cmd.Dir = paso.Directorio
+<<<<<<< HEAD
 		cmd.Env = append(os.Environ(), paso.Entorno...)
 		salida, err := cmd.StdoutPipe()
 		if err != nil {
+=======
+		cmd.Env = entornoBuild(paso.Entorno)
+		control, err := prepararControlProceso(cmd)
+		if err != nil {
+			return err
+		}
+		cmd.Cancel = control.Cancelar
+		salida, err := cmd.StdoutPipe()
+		if err != nil {
+			control.Cerrar()
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 			return err
 		}
 		errores, err := cmd.StderrPipe()
 		if err != nil {
+<<<<<<< HEAD
 			return err
 		}
 		if err := cmd.Start(); err != nil {
+=======
+			control.Cerrar()
+			return err
+		}
+		if err := cmd.Start(); err != nil {
+			control.Cerrar()
+			return err
+		}
+		if err := control.Vincular(cmd); err != nil {
+			_ = control.Cancelar()
+			_ = cmd.Wait()
+			control.Cerrar()
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 			return err
 		}
 		hecho := make(chan struct{}, 2)
@@ -248,6 +490,10 @@ func EjecutarBuild(ctx context.Context, plan PlanBuild, log func(string)) error 
 		go consumir(salida)
 		go consumir(errores)
 		err = cmd.Wait()
+<<<<<<< HEAD
+=======
+		control.Cerrar()
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		<-hecho
 		<-hecho
 		if err != nil {
@@ -299,7 +545,11 @@ func buildNode(raiz string) ([]PasoBuild, string, []string, error) {
 		return nil, "", nil, models.NuevoError("script_build_ausente", "package.json no declara el script de compilación «build».", nil, false)
 	}
 	gestor := "npm"
+<<<<<<< HEAD
 	instalar := []string{"install"}
+=======
+	instalar := []string{"install", "--ignore-scripts"}
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	switch {
 	case existe(filepath.Join(raiz, "package-lock.json")):
 		gestor, instalar = "npm", []string{"ci", "--ignore-scripts"}
@@ -329,9 +579,16 @@ func buildNode(raiz string) ([]PasoBuild, string, []string, error) {
 			Nombre:     "ejecutar script build",
 			Ejecutable: gestor, Argumentos: []string{"run", "build"}, Directorio: raiz,
 			Entorno: []string{"CI=true"},
+<<<<<<< HEAD
 		},
 	}, salida, []string{
 		"El script «build» de package.json se ejecutará de forma explícita después de la revisión: " + script,
+=======
+			Script:  script, EjecutaProyecto: true,
+		},
+	}, salida, []string{
+		"El script «build» de package.json se ejecutará de forma explícita después de la revisión del plan derivado.",
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	}, nil
 }
 

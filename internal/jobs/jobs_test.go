@@ -5,11 +5,14 @@ package jobs
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/felinovich/openaz-manager/internal/azure"
 	"github.com/felinovich/openaz-manager/internal/models"
+	"github.com/felinovich/openaz-manager/internal/store"
 )
 
 type adaptadorFalso struct {
@@ -152,3 +155,53 @@ func TestCancelarNoSeSobrescribePorUnExitoPosterior(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
+<<<<<<< HEAD
+=======
+
+func TestRestaurarCargaHistoricoSinReejecutar(t *testing.T) {
+	raiz, err := os.MkdirTemp(".", ".jobs-restaurar-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(raiz) })
+	almacen, err := store.Abrir(filepath.Join(raiz, "datos.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = almacen.Close() })
+	ahora := time.Now().UTC()
+	trabajo := models.TrabajoSnapshot{
+		ID: "job_historico", PlanID: "plan_historico", Tipo: "deploy",
+		Contexto: models.ContextoAzure{SuscripcionID: "sub"},
+		Estado:   models.TrabajoEjecutando, Mensaje: "En curso antes del cierre",
+		CreadoUTC: ahora, ActualizadoUTC: ahora, Secuencia: 3, Cancelable: true,
+	}
+	if err := almacen.GuardarTrabajo(context.Background(), trabajo, trabajo.PlanID); err != nil {
+		t.Fatal(err)
+	}
+	ejecuciones := 0
+	adaptador := &adaptadorFalso{inicio: make(chan struct{}, 1)}
+	motor := Nuevo(map[string]azure.Adaptador{"falso": adaptador}, almacen)
+	motor.Restaurar([]models.TrabajoSnapshot{trabajo})
+	restaurado, err := motor.Snapshot(trabajo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restaurado.Estado != models.TrabajoEstadoIncierto || restaurado.Cancelable {
+		t.Fatalf("snapshot histórico reejecutable o mal reconciliado: %#v", restaurado)
+	}
+	select {
+	case <-adaptador.inicio:
+		ejecuciones++
+	default:
+	}
+	if ejecuciones != 0 {
+		t.Fatal("la restauración reejecutó la operación")
+	}
+	segundo := Nuevo(map[string]azure.Adaptador{"falso": adaptador}, almacen)
+	desdeStore, err := segundo.Snapshot(trabajo.ID)
+	if err != nil || desdeStore.ID != trabajo.ID {
+		t.Fatalf("la consulta no cayó a SQLite: snapshot=%#v error=%v", desdeStore, err)
+	}
+}
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)

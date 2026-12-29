@@ -64,6 +64,37 @@ func (m *Motor) SetHandler(handler EventoHandler) {
 	m.handler = handler
 	m.mu.Unlock()
 }
+<<<<<<< HEAD
+=======
+
+func (m *Motor) Restaurar(trabajos []models.TrabajoSnapshot) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, trabajo := range trabajos {
+		trabajo.Cancelable = false
+		if trabajo.ID == "" {
+			continue
+		}
+		if trabajo.Estado == models.TrabajoPendiente ||
+			trabajo.Estado == models.TrabajoEjecutando ||
+			trabajo.Estado == models.TrabajoCancelacionPedida {
+			p := models.NuevoError(
+				"estado_reconciliado",
+				"El trabajo quedó pendiente al cerrar la aplicación. No se relanzó; comprueba el estado en Azure.",
+				nil,
+				true,
+			).Problema
+			trabajo.Estado = models.TrabajoEstadoIncierto
+			trabajo.Problema = &p
+			trabajo.ActualizadoUTC = m.ahora()
+		}
+		m.trabajos[trabajo.ID] = &controlTrabajo{
+			snapshot: copiarSnapshot(trabajo),
+			cancel:   func() {},
+		}
+	}
+}
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 
 func (m *Motor) RegistrarPlan(plan models.OperacionPlan) {
 	m.mu.Lock()
@@ -323,18 +354,50 @@ func (m *Motor) Snapshot(id string) (models.TrabajoSnapshot, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	control, ok := m.trabajos[id]
+<<<<<<< HEAD
+=======
+	var resultado models.TrabajoSnapshot
+	if ok {
+		resultado = copiarSnapshot(control.snapshot)
+	}
+	almacen := m.store
+	m.mu.RUnlock()
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	if !ok {
+		if almacen != nil {
+			return almacen.Trabajo(context.Background(), id)
+		}
 		return models.TrabajoSnapshot{}, models.NuevoError("trabajo_no_encontrado", "No se encontró el trabajo.", nil, false)
 	}
+<<<<<<< HEAD
 	return copiarSnapshot(control.snapshot), nil
+=======
+	return resultado, nil
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 }
 
 func (m *Motor) Snapshots() []models.TrabajoSnapshot {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
 	resultado := make([]models.TrabajoSnapshot, 0, len(m.trabajos))
+	presentes := make(map[string]bool, len(m.trabajos))
 	for _, control := range m.trabajos {
 		resultado = append(resultado, copiarSnapshot(control.snapshot))
+<<<<<<< HEAD
+=======
+		presentes[control.snapshot.ID] = true
+	}
+	almacen := m.store
+	m.mu.RUnlock()
+	if almacen != nil {
+		historicos, err := almacen.Trabajos(context.Background(), 100)
+		if err == nil {
+			for _, trabajo := range historicos {
+				if !presentes[trabajo.ID] {
+					resultado = append(resultado, trabajo)
+				}
+			}
+		}
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	}
 	return resultado
 }

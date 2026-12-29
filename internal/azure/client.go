@@ -3,12 +3,16 @@
 package azure
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+<<<<<<< HEAD
 	"os"
 	"path/filepath"
+=======
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	"slices"
 	"strconv"
 	"strings"
@@ -125,6 +129,9 @@ func (c *Cliente) Suscripciones(ctx context.Context, req models.PaginaRequest) (
 			Predeterminada: s.IsDefault, Entorno: s.EnvironmentName,
 		})
 	}
+	slices.SortFunc(todas, func(a, b models.Suscripcion) int {
+		return strings.Compare(strings.ToLower(a.ID), strings.ToLower(b.ID))
+	})
 	return paginar(todas, inicio, req.Limite), nil
 }
 
@@ -158,6 +165,9 @@ func (c *Cliente) Recursos(ctx context.Context, req models.PaginaRequest) (model
 			Contexto: models.ContextoAzure{SuscripcionID: req.SuscripcionID, Grupo: r.ResourceGroup, RecursoID: r.ID},
 		})
 	}
+	slices.SortFunc(todos, func(a, b models.Recurso) int {
+		return strings.Compare(strings.ToLower(a.ID), strings.ToLower(b.ID))
+	})
 	return paginar(todos, decodificarContinuacion(req.Continuacion), req.Limite), nil
 }
 
@@ -181,6 +191,9 @@ func (c *Cliente) Grupos(ctx context.Context, req models.PaginaRequest) (models.
 			Contexto: models.ContextoAzure{SuscripcionID: req.SuscripcionID, Grupo: g.Name, RecursoID: g.ID},
 		})
 	}
+	slices.SortFunc(todos, func(a, b models.Recurso) int {
+		return strings.Compare(strings.ToLower(a.ID), strings.ToLower(b.ID))
+	})
 	return paginar(todos, decodificarContinuacion(req.Continuacion), req.Limite), nil
 }
 
@@ -303,7 +316,10 @@ func (c *Cliente) ActualizarConfiguracionApp(
 	cambios map[string]string,
 	eliminar []string,
 	configuracionRanura map[string]bool,
+<<<<<<< HEAD
 	directorioSeguro string,
+=======
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 ) ([]models.UIAppSetting, error) {
 	actual, err := c.ConfiguracionApp(ctx, contexto)
 	if err != nil {
@@ -327,7 +343,11 @@ func (c *Cliente) ActualizarConfiguracionApp(
 		delete(valores, strings.TrimSpace(nombre))
 	}
 	endpoint := "https://management.azure.com" + contexto.RecursoID + "/config/appsettings?api-version=2024-04-01"
+<<<<<<< HEAD
 	if err := c.restPutPrivado(ctx, contexto, endpoint, map[string]any{"properties": valores}, directorioSeguro); err != nil {
+=======
+	if err := c.restPutPrivado(ctx, contexto, endpoint, map[string]any{"properties": valores}); err != nil {
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		return nil, err
 	}
 	if len(configuracionRanura) > 0 {
@@ -352,7 +372,11 @@ func (c *Cliente) ActualizarConfiguracionApp(
 		endpointRanura := "https://management.azure.com" + contexto.RecursoID + "/config/slotConfigNames?api-version=2024-04-01"
 		if err := c.restPutPrivado(ctx, contexto, endpointRanura, map[string]any{
 			"properties": map[string]any{"appSettingNames": lista},
+<<<<<<< HEAD
 		}, directorioSeguro); err != nil {
+=======
+		}); err != nil {
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 			return nil, err
 		}
 	}
@@ -364,12 +388,16 @@ func (c *Cliente) restPutPrivado(
 	contexto models.ContextoAzure,
 	endpoint string,
 	cuerpo any,
+<<<<<<< HEAD
 	directorioSeguro string,
+=======
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 ) error {
 	datos, err := json.Marshal(cuerpo)
 	if err != nil {
 		return err
 	}
+<<<<<<< HEAD
 	archivo, err := os.OpenFile(
 		filepath.Join(directorioSeguro, "cuerpo-configuracion-"+tokenCorto()+".json"),
 		os.O_CREATE|os.O_EXCL|os.O_WRONLY,
@@ -391,6 +419,12 @@ func (c *Cliente) restPutPrivado(
 		"rest", "--method", "put", "--url", endpoint, "--body", "@" + ruta,
 		"--subscription", contexto.SuscripcionID, "--output", "json", "--only-show-errors",
 	})
+=======
+	_, err = c.Runner.EjecutarConEntrada(ctx, []string{
+		"rest", "--method", "put", "--url", endpoint, "--body", "@-",
+		"--subscription", contexto.SuscripcionID, "--output", "json", "--only-show-errors",
+	}, bytes.NewReader(datos))
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	return err
 }
 
@@ -425,10 +459,13 @@ func claveSensible(clave string) bool {
 	return false
 }
 
+<<<<<<< HEAD
 func tokenCorto() string {
 	return strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
+=======
+>>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 func paginar[T any](elementos []T, inicio, limite int) models.Pagina[T] {
 	if inicio < 0 || inicio > len(elementos) {
 		inicio = 0

@@ -61,3 +61,13 @@ type VerificacionSalud struct {
 	VerificadaUTC time.Time `json:"verificadaUtc"`
 	Problema      *Problema `json:"problema,omitempty"`
 }
+
+type RevisionBuild struct {
+	Tecnologia        string   `json:"tecnologia"`
+	Salida            string   `json:"salida,omitempty"`
+	Pasos             []string `json:"pasos"`
+	Advertencias      []string `json:"advertencias,omitempty"`
+	Huella            string   `json:"huella"`
+	RequiereScript    bool     `json:"requiereScript"`
+	LimitacionSandbox string   `json:"limitacionSandbox"`
+}
