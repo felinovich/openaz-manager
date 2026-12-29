@@ -7,8 +7,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/felinovich/openaz-manager/internal/models"
 )
@@ -195,6 +199,11 @@ func (c *Cliente) Recurso(ctx context.Context, contexto models.ContextoAzure) (m
 		ResourceGroup string            `json:"resourceGroup"`
 		Kind          string            `json:"kind"`
 		Tags          map[string]string `json:"tags"`
+		Properties    struct {
+			State           string `json:"state"`
+			DefaultHostName string `json:"defaultHostName"`
+			ServerFarmID    string `json:"serverFarmId"`
+		} `json:"properties"`
 	}
 	err := c.Runner.JSON(ctx, []string{
 		"resource", "show", "--ids", contexto.RecursoID, "--subscription", contexto.SuscripcionID,
@@ -206,7 +215,218 @@ func (c *Cliente) Recurso(ctx context.Context, contexto models.ContextoAzure) (m
 	return models.Recurso{
 		Contexto: contexto, ID: r.ID, Nombre: r.Name, Tipo: r.Type, Ubicacion: r.Location,
 		Grupo: r.ResourceGroup, Kind: r.Kind, Etiquetas: r.Tags,
+		Estado: r.Properties.State, URL: func() string {
+			if r.Properties.DefaultHostName == "" {
+				return ""
+			}
+			return "https://" + strings.TrimPrefix(r.Properties.DefaultHostName, "https://")
+		}(), Plan: r.Properties.ServerFarmID,
 	}, nil
+}
+
+func (c *Cliente) ConfiguracionApp(ctx context.Context, contexto models.ContextoAzure) ([]models.UIAppSetting, error) {
+	if err := contexto.Validar(); err != nil {
+		return nil, err
+	}
+	args := []string{
+		"webapp", "config", "appsettings", "list",
+		"--subscription", contexto.SuscripcionID,
+		"--resource-group", contexto.Grupo,
+		"--name", nombreApp(contexto.RecursoID),
+		"--output", "json", "--only-show-errors",
+	}
+	if ranura := ranuraApp(contexto.RecursoID); ranura != "" {
+		args = append(args, "--slot", ranura)
+	}
+	var crudas []struct {
+		Name        string `json:"name"`
+		Value       string `json:"value"`
+		SlotSetting bool   `json:"slotSetting"`
+	}
+	if err := c.Runner.JSON(ctx, args, &crudas); err != nil {
+		return nil, err
+	}
+	resultado := make([]models.UIAppSetting, 0, len(crudas))
+	for _, entrada := range crudas {
+		resultado = append(resultado, models.UIAppSetting{
+			Name: entrada.Name, Value: entrada.Value, Secret: claveSensible(entrada.Name),
+			SlotSetting: entrada.SlotSetting,
+		})
+	}
+	slices.SortFunc(resultado, func(a, b models.UIAppSetting) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return resultado, nil
+}
+
+func (c *Cliente) URLApp(ctx context.Context, contexto models.ContextoAzure) (string, error) {
+	if err := contexto.Validar(); err != nil {
+		return "", err
+	}
+	args := []string{
+		"webapp", "show",
+		"--subscription", contexto.SuscripcionID,
+		"--resource-group", contexto.Grupo,
+		"--name", nombreApp(contexto.RecursoID),
+		"--output", "json", "--only-show-errors",
+	}
+	if ranura := ranuraApp(contexto.RecursoID); ranura != "" {
+		args = append(args, "--slot", ranura)
+	}
+	var sitio struct {
+		DefaultHostName string   `json:"defaultHostName"`
+		EnabledHosts    []string `json:"enabledHostNames"`
+	}
+	if err := c.Runner.JSON(ctx, args, &sitio); err != nil {
+		return "", err
+	}
+	host := sitio.DefaultHostName
+	for _, candidato := range sitio.EnabledHosts {
+		if strings.HasPrefix(strings.ToLower(candidato), "http") {
+			return candidato, nil
+		}
+	}
+	if host == "" {
+		return "", models.NuevoError(
+			"url_app_no_disponible",
+			"Azure no informó una dirección HTTPS para comprobar el destino.",
+			nil,
+			false,
+		)
+	}
+	return "https://" + strings.TrimPrefix(host, "https://"), nil
+}
+
+func (c *Cliente) ActualizarConfiguracionApp(
+	ctx context.Context,
+	contexto models.ContextoAzure,
+	cambios map[string]string,
+	eliminar []string,
+	configuracionRanura map[string]bool,
+	directorioSeguro string,
+) ([]models.UIAppSetting, error) {
+	actual, err := c.ConfiguracionApp(ctx, contexto)
+	if err != nil {
+		return nil, err
+	}
+	valores := make(map[string]string, len(actual)+len(cambios))
+	for _, entrada := range actual {
+		valores[entrada.Name] = entrada.Value
+	}
+	for nombre, valor := range cambios {
+		nombre = strings.TrimSpace(nombre)
+		if nombre == "" || strings.ContainsAny(nombre, "=\r\n\x00") {
+			return nil, models.NuevoError("configuracion_clave", "Una variable tiene un nombre no válido.", nil, false)
+		}
+		if strings.ContainsRune(valor, '\x00') {
+			return nil, models.NuevoError("configuracion_valor", "Una variable contiene un carácter no válido.", nil, false)
+		}
+		valores[nombre] = valor
+	}
+	for _, nombre := range eliminar {
+		delete(valores, strings.TrimSpace(nombre))
+	}
+	endpoint := "https://management.azure.com" + contexto.RecursoID + "/config/appsettings?api-version=2024-04-01"
+	if err := c.restPutPrivado(ctx, contexto, endpoint, map[string]any{"properties": valores}, directorioSeguro); err != nil {
+		return nil, err
+	}
+	if len(configuracionRanura) > 0 {
+		nombres := map[string]bool{}
+		for _, entrada := range actual {
+			if entrada.SlotSetting {
+				nombres[entrada.Name] = true
+			}
+		}
+		for nombre, activo := range configuracionRanura {
+			if activo {
+				nombres[nombre] = true
+			} else {
+				delete(nombres, nombre)
+			}
+		}
+		lista := make([]string, 0, len(nombres))
+		for nombre := range nombres {
+			lista = append(lista, nombre)
+		}
+		slices.Sort(lista)
+		endpointRanura := "https://management.azure.com" + contexto.RecursoID + "/config/slotConfigNames?api-version=2024-04-01"
+		if err := c.restPutPrivado(ctx, contexto, endpointRanura, map[string]any{
+			"properties": map[string]any{"appSettingNames": lista},
+		}, directorioSeguro); err != nil {
+			return nil, err
+		}
+	}
+	return c.ConfiguracionApp(ctx, contexto)
+}
+
+func (c *Cliente) restPutPrivado(
+	ctx context.Context,
+	contexto models.ContextoAzure,
+	endpoint string,
+	cuerpo any,
+	directorioSeguro string,
+) error {
+	datos, err := json.Marshal(cuerpo)
+	if err != nil {
+		return err
+	}
+	archivo, err := os.OpenFile(
+		filepath.Join(directorioSeguro, "cuerpo-configuracion-"+tokenCorto()+".json"),
+		os.O_CREATE|os.O_EXCL|os.O_WRONLY,
+		0600,
+	)
+	if err != nil {
+		return models.NuevoError("configuracion_temporal", "No se pudo preparar el cambio de forma privada.", err, false)
+	}
+	ruta := archivo.Name()
+	defer os.Remove(ruta)
+	if _, err := archivo.Write(datos); err != nil {
+		_ = archivo.Close()
+		return err
+	}
+	if err := archivo.Close(); err != nil {
+		return err
+	}
+	_, err = c.Runner.Ejecutar(ctx, []string{
+		"rest", "--method", "put", "--url", endpoint, "--body", "@" + ruta,
+		"--subscription", contexto.SuscripcionID, "--output", "json", "--only-show-errors",
+	})
+	return err
+}
+
+func nombreApp(id string) string {
+	partes := strings.Split(strings.Trim(id, "/"), "/")
+	for indice, parte := range partes {
+		if strings.EqualFold(parte, "sites") && indice+1 < len(partes) {
+			return partes[indice+1]
+		}
+	}
+	return ultimoID(id)
+}
+
+func ranuraApp(id string) string {
+	partes := strings.Split(strings.Trim(id, "/"), "/")
+	for indice, parte := range partes {
+		if strings.EqualFold(parte, "slots") && indice+1 < len(partes) {
+			return partes[indice+1]
+		}
+	}
+	return ""
+}
+
+func claveSensible(clave string) bool {
+	k := strings.ToLower(clave)
+	fragmentos := []string{"password", "secret", "token", "key", "connection", "credential", "sas"}
+	for _, fragmento := range fragmentos {
+		if strings.Contains(k, fragmento) {
+			return true
+		}
+	}
+	return false
+}
+
+func tokenCorto() string {
+	return strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
 func paginar[T any](elementos []T, inicio, limite int) models.Pagina[T] {

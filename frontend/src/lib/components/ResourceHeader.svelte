@@ -13,10 +13,32 @@
     if (!$selectedResource) return;
     dispatch({ type: 'set-loading', loading: true });
     try {
-      const operation = await client.runOperation({ kind, context: resourceContext($selectedResource) });
+      const reinforced = $selectedResource.environment === 'Producción' || $selectedResource.environment === 'Sin especificar';
+      const phrase = reinforced
+        ? window.prompt(`Confirma la acción en el destino. Escribe: CONFIRMAR ${$selectedResource.name}`) ?? ''
+        : '';
+      if (reinforced && phrase !== `CONFIRMAR ${$selectedResource.name}`) {
+        dispatch({ type: 'set-message', message: 'La acción no se inició porque faltó la confirmación reforzada.' });
+        return;
+      }
+      const operation = await client.runOperation({
+        kind,
+        context: resourceContext($selectedResource),
+        payload: phrase ? { productionPhrase: phrase } : undefined
+      });
       dispatch({ type: 'add-operation', operation });
       dispatch({ type: 'select-panel', tab: 'Operaciones' });
-      dispatch({ type: 'set-message', message: operation.message });
+      let current = operation;
+      while (current.state === 'queued' || current.state === 'running') {
+        await new Promise((resolve) => window.setTimeout(resolve, 500));
+        current = await client.getOperation(current.id);
+        dispatch({ type: 'replace-operation', operation: current });
+      }
+      if (current.state === 'completed') {
+        const resources = await client.listResources();
+        dispatch({ type: 'environment-loaded', environment: $appState.environment, resources });
+      }
+      dispatch({ type: 'set-message', message: current.message });
     } catch (error) {
       dispatch({ type: 'set-error', error: { code: `ACCION_${kind.toUpperCase()}`, message: 'La acción no se pudo completar.', detail: error instanceof Error ? error.message : String(error) } });
     } finally {
@@ -30,7 +52,7 @@
     <div class="breadcrumb"><span>{$selectedResource.subscription}</span><span>/</span><span>{$selectedResource.family}</span><span>/</span><strong>{$selectedResource.name}</strong></div>
     <div class="resource-title-row">
       <div class="resource-title"><span class="resource-globe"><Icon name="globe" size={34} strokeWidth={2} /></span><h1>{$selectedResource.name}</h1><StatusChip tone={$selectedResource.state === 'running' ? 'success' : 'neutral'} text={$selectedResource.state === 'running' ? 'En ejecución' : 'Detenido'} /><StatusChip tone={$selectedResource.environment === 'Producción' ? 'warning' : 'info'} text={$selectedResource.environment} /></div>
-      <div class="publish-actions"><button class="button primary" type="button" onclick={() => dispatch({ type: 'open-dialog', dialog: 'publish' })}><Icon name="upload" size={18} /> Publicar</button><button class="button primary split" type="button" aria-label="Opciones de publicación" onclick={() => dispatch({ type: 'select-tab', tab: 'Publicaciones' })}><Icon name="chevron-down" size={17} /></button></div>
+      <div class="publish-actions"><button class="button primary" type="button" onclick={() => { dispatch({ type: 'set-publication-profile', profile: null }); dispatch({ type: 'open-dialog', dialog: 'publish' }); }}><Icon name="upload" size={18} /> Publicar</button><button class="button primary split" type="button" aria-label="Opciones de publicación" onclick={() => dispatch({ type: 'select-tab', tab: 'Publicaciones' })}><Icon name="chevron-down" size={17} /></button></div>
     </div>
     <div class="resource-actions">
       {#if $selectedResource.url}<a class="button" href={$selectedResource.url} target="_blank" rel="noreferrer"><Icon name="external" size={18} /> Abrir sitio</a>{/if}
@@ -38,7 +60,7 @@
       <button class="button" type="button" disabled={$selectedResource.state !== 'running' || $appState.loading} onclick={() => run('stop')}><Icon name="stop" size={17} /> Detener</button>
       <button class="button" type="button" disabled={$appState.loading} onclick={() => run('restart')}><Icon name="refresh" size={18} /> Reiniciar</button>
       <button class="button" type="button" onclick={() => run('refresh')}><Icon name="sync" size={18} /> Actualizar</button>
-      <button class="icon-button" type="button" aria-label="Más acciones" onclick={() => dispatch({ type: 'open-dialog', dialog: 'notifications' })}><Icon name="more" size={20} /></button>
+      <a class="button" href={`https://portal.azure.com/#@${$selectedResource.tenant}/resource${$selectedResource.id}`} target="_blank" rel="noreferrer"><Icon name="external" size={18} /> Abrir en Azure Portal</a>
     </div>
     <nav class="resource-tabs" role="tablist" aria-label="Pestañas del recurso">
       {#each tabs as tab}<button role="tab" aria-selected={$appState.mainTab === tab} class:active={$appState.mainTab === tab} type="button" onclick={() => dispatch({ type: 'select-tab', tab })}>{tab}</button>{/each}

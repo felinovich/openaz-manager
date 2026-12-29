@@ -221,6 +221,27 @@ func (s *Store) ListarPerfiles(ctx context.Context, identidadCuenta string) ([]m
 	return perfiles, filas.Err()
 }
 
+func (s *Store) ObtenerPerfil(ctx context.Context, id string) (models.PerfilPublicacion, error) {
+	var contenido []byte
+	err := s.db.QueryRowContext(ctx, `SELECT contenido FROM perfiles WHERE id=?`, id).Scan(&contenido)
+	if errors.Is(err, sql.ErrNoRows) {
+		return models.PerfilPublicacion{}, models.NuevoError(
+			"perfil_no_disponible",
+			"El perfil de publicación ya no está disponible.",
+			nil,
+			false,
+		)
+	}
+	if err != nil {
+		return models.PerfilPublicacion{}, err
+	}
+	var perfil models.PerfilPublicacion
+	if err := json.Unmarshal(contenido, &perfil); err != nil {
+		return models.PerfilPublicacion{}, err
+	}
+	return perfil, nil
+}
+
 func (s *Store) EliminarPerfil(ctx context.Context, id, identidadCuenta string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM perfiles WHERE id=? AND identidad=?`, id, identidadCuenta)
 	return err

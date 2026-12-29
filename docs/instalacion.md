@@ -32,7 +32,7 @@ Desde la raíz, con go.mod, wails.json y frontend/package-lock.json ya generados
 
 En Visual Studio Code, instala las extensiones recomendadas de Go y Svelte y
 ejecuta la tarea **OpenAz: instalar dependencias**. Después puedes pulsar `F5`
-para depurar el modo demo o la integración con Azure CLI, o ejecutar la tarea
+para diagnosticar sin cuenta o usar la integración con Azure CLI, o ejecutar la tarea
 **OpenAz: desarrollar con Wails** para usar recarga durante el desarrollo.
 
 ~~~sh
@@ -48,7 +48,7 @@ npm --prefix frontend test
 npm --prefix frontend run build
 go test ./...
 go vet ./...
-wails build
+GOTOOLCHAIN=go1.27.5 ~/go/bin/wails build
 ~~~
 
 En Linux con la variante 4.1 usa wails dev -tags webkit2_41 y wails build -tags webkit2_41 cuando corresponda. Ajusta también las etiquetas de Go para las pruebas. Documenta las órdenes realmente comprobadas y los binarios de build/bin.

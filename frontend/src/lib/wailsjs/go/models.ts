@@ -1,13 +1,110 @@
 export namespace models {
-	
+
+	export class ContextoAzure {
+	    cuentaId: string;
+	    tenantId: string;
+	    suscripcionId: string;
+	    grupo?: string;
+	    recursoId?: string;
+	    entorno?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ContextoAzure(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cuentaId = source["cuentaId"];
+	        this.tenantId = source["tenantId"];
+	        this.suscripcionId = source["suscripcionId"];
+	        this.grupo = source["grupo"];
+	        this.recursoId = source["recursoId"];
+	        this.entorno = source["entorno"];
+	    }
+	}
+	export class PerfilPublicacion {
+	    id: string;
+	    nombre: string;
+	    proyecto: string;
+	    tecnologia: string;
+	    contexto: ContextoAzure;
+	    familia: string;
+	    slot?: string;
+	    entorno?: string;
+	    salida?: string;
+	    exclusiones?: string[];
+	    verificarSalud?: boolean;
+	    rutaSalud?: string;
+	    respuestaSaludEsperada?: string;
+	    // Go type: time
+	    actualizadoUtc: any;
+
+	    static createFrom(source: any = {}) {
+	        return new PerfilPublicacion(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.nombre = source["nombre"];
+	        this.proyecto = source["proyecto"];
+	        this.tecnologia = source["tecnologia"];
+	        this.contexto = this.convertValues(source["contexto"], ContextoAzure);
+	        this.familia = source["familia"];
+	        this.slot = source["slot"];
+	        this.entorno = source["entorno"];
+	        this.salida = source["salida"];
+	        this.exclusiones = source["exclusiones"];
+	        this.verificarSalud = source["verificarSalud"];
+	        this.rutaSalud = source["rutaSalud"];
+	        this.respuestaSaludEsperada = source["respuestaSaludEsperada"];
+	        this.actualizadoUtc = this.convertValues(source["actualizadoUtc"], null);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class UIAppSetting {
+	    name: string;
+	    value: string;
+	    secret: boolean;
+	    slotSetting?: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new UIAppSetting(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.value = source["value"];
+	        this.secret = source["secret"];
+	        this.slotSetting = source["slotSetting"];
+	    }
+	}
 	export class UICostGroup {
 	    name: string;
 	    amount: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UICostGroup(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -23,11 +120,11 @@ export namespace models {
 	    updatedAt: any;
 	    permissionDenied?: boolean;
 	    groups: UICostGroup[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UICostSummary(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.currency = source["currency"];
@@ -38,7 +135,7 @@ export namespace models {
 	        this.permissionDenied = source["permissionDenied"];
 	        this.groups = this.convertValues(source["groups"], UICostGroup);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -66,11 +163,11 @@ export namespace models {
 	    tenant?: string;
 	    azVersion?: string;
 	    message: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIEnvironment(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.mode = source["mode"];
@@ -89,11 +186,11 @@ export namespace models {
 	    size?: number;
 	    modified: string;
 	    icon?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIFileEntry(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -111,11 +208,11 @@ export namespace models {
 	    resourceGroup: string;
 	    resourceId: string;
 	    environment: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIResourceContext(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.account = source["account"];
@@ -131,18 +228,18 @@ export namespace models {
 	    context: UIResourceContext;
 	    side: string;
 	    path: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIFileListRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.context = this.convertValues(source["context"], UIResourceContext);
 	        this.side = source["side"];
 	        this.path = source["path"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -165,11 +262,11 @@ export namespace models {
 	    time: string;
 	    level: string;
 	    message: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UILogEntry(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.time = source["time"];
@@ -180,11 +277,11 @@ export namespace models {
 	export class UIMetricPoint {
 	    label: string;
 	    value: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIMetricPoint(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.label = source["label"];
@@ -196,18 +293,18 @@ export namespace models {
 	    points: UIMetricPoint[];
 	    // Go type: time
 	    updatedAt: any;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIMetricSeries(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.unit = source["unit"];
 	        this.points = this.convertValues(source["points"], UIMetricPoint);
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -230,18 +327,18 @@ export namespace models {
 	    context: UIResourceContext;
 	    metric: string;
 	    range: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIMetricsRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.context = this.convertValues(source["context"], UIResourceContext);
 	        this.metric = source["metric"];
 	        this.range = source["range"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -264,11 +361,11 @@ export namespace models {
 	    time: string;
 	    message: string;
 	    level: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIOperationEvent(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.time = source["time"];
@@ -287,11 +384,13 @@ export namespace models {
 	    events: UIOperationEvent[];
 	    // Go type: time
 	    startedAt: any;
-	
+	    bytes?: number;
+	    totalBytes?: number;
+
 	    static createFrom(source: any = {}) {
 	        return new UIOperation(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -303,8 +402,10 @@ export namespace models {
 	        this.message = source["message"];
 	        this.events = this.convertValues(source["events"], UIOperationEvent);
 	        this.startedAt = this.convertValues(source["startedAt"], null);
+	        this.bytes = source["bytes"];
+	        this.totalBytes = source["totalBytes"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -323,23 +424,23 @@ export namespace models {
 		    return a;
 		}
 	}
-	
+
 	export class UIOperationRequest {
 	    kind: string;
 	    context: UIResourceContext;
 	    payload?: Record<string, any>;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIOperationRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.kind = source["kind"];
 	        this.context = this.convertValues(source["context"], UIResourceContext);
 	        this.payload = source["payload"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -364,14 +465,18 @@ export namespace models {
 	    projectPath: string;
 	    language: string;
 	    target: string;
+	    family?: string;
 	    buildCommand: string;
 	    verify: boolean;
 	    verificationPath: string;
-	
+	    slot?: string;
+	    confirmed: boolean;
+	    productionPhrase?: string;
+
 	    static createFrom(source: any = {}) {
 	        return new UIPublicationRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.context = this.convertValues(source["context"], UIResourceContext);
@@ -379,11 +484,15 @@ export namespace models {
 	        this.projectPath = source["projectPath"];
 	        this.language = source["language"];
 	        this.target = source["target"];
+	        this.family = source["family"];
 	        this.buildCommand = source["buildCommand"];
 	        this.verify = source["verify"];
 	        this.verificationPath = source["verificationPath"];
+	        this.slot = source["slot"];
+	        this.confirmed = source["confirmed"];
+	        this.productionPhrase = source["productionPhrase"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -405,17 +514,17 @@ export namespace models {
 	export class UIQueryRequest {
 	    context: UIResourceContext;
 	    query: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIQueryRequest(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.context = this.convertValues(source["context"], UIResourceContext);
 	        this.query = source["query"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -437,11 +546,11 @@ export namespace models {
 	export class UIQueryResult {
 	    command: string;
 	    output: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIQueryResult(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.command = source["command"];
@@ -465,11 +574,11 @@ export namespace models {
 	    plan?: string;
 	    runtime?: string;
 	    tags: Record<string, string>;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIResource(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -489,6 +598,47 @@ export namespace models {
 	        this.runtime = source["runtime"];
 	        this.tags = source["tags"];
 	    }
+	}
+
+	export class UISettingsUpdate {
+	    context: UIResourceContext;
+	    changes: Record<string, string>;
+	    deleted?: string[];
+	    slotSettings?: Record<string, boolean>;
+	    confirmed: boolean;
+	    productionPhrase?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new UISettingsUpdate(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.context = this.convertValues(source["context"], UIResourceContext);
+	        this.changes = source["changes"];
+	        this.deleted = source["deleted"];
+	        this.slotSettings = source["slotSettings"];
+	        this.confirmed = source["confirmed"];
+	        this.productionPhrase = source["productionPhrase"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

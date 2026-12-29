@@ -55,7 +55,6 @@
       {/each}
     </div>
     <div class="panel-actions">
-      <button class="icon-button" type="button" aria-label="Limpiar panel" onclick={() => dispatch({ type: 'set-message', message: 'La salida visible se limpiará sin borrar el historial seguro de operaciones.' })}><Icon name="trash" size={17} /></button>
       <button class="icon-button" type="button" aria-label="Copiar panel" onclick={() => navigator.clipboard?.writeText($appState.operations.flatMap((operation) => operation.events).map((event) => `${event.time} ${event.message}`).join('\n'))}><Icon name="copy" size={17} /></button>
       <button class="icon-button" type="button" aria-label={$appState.panelOpen ? 'Contraer panel' : 'Expandir panel'} onclick={() => dispatch({ type: 'toggle-panel' })}><Icon name={$appState.panelOpen ? 'minus' : 'panel'} size={18} /></button>
     </div>

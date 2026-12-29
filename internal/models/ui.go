@@ -73,6 +73,21 @@ type UIFileEntry struct {
 	Icon     string `json:"icon,omitempty"`
 }
 
+type UIAppSetting struct {
+	Name        string `json:"name"`
+	Value       string `json:"value"`
+	Secret      bool   `json:"secret"`
+	SlotSetting bool   `json:"slotSetting,omitempty"`
+}
+
+type UISettingsUpdate struct {
+	Context          UIResourceContext `json:"context"`
+	Changes          map[string]string `json:"changes"`
+	Deleted          []string          `json:"deleted,omitempty"`
+	SlotSettings     map[string]bool   `json:"slotSettings,omitempty"`
+	ProductionPhrase string            `json:"productionPhrase,omitempty"`
+}
+
 type UIOperationRequest struct {
 	Kind    string            `json:"kind"`
 	Context UIResourceContext `json:"context"`
@@ -82,12 +97,17 @@ type UIOperationRequest struct {
 type UIPublicationRequest struct {
 	Context          UIResourceContext `json:"context"`
 	Profile          string            `json:"profile"`
+	ProfileID        string            `json:"profileId,omitempty"`
 	ProjectPath      string            `json:"projectPath"`
 	Language         string            `json:"language"`
 	Target           string            `json:"target"`
+	Family           string            `json:"family,omitempty"`
 	BuildCommand     string            `json:"buildCommand"`
 	Verify           bool              `json:"verify"`
 	VerificationPath string            `json:"verificationPath"`
+	Slot             string            `json:"slot,omitempty"`
+	ExpectedResponse string            `json:"expectedResponse,omitempty"`
+	ProductionPhrase string            `json:"productionPhrase,omitempty"`
 }
 
 type UIOperationEvent struct {
@@ -106,6 +126,8 @@ type UIOperation struct {
 	Message     string             `json:"message"`
 	Events      []UIOperationEvent `json:"events"`
 	StartedAt   time.Time          `json:"startedAt"`
+	Bytes       int64              `json:"bytes,omitempty"`
+	TotalBytes  int64              `json:"totalBytes,omitempty"`
 }
 
 type UILogEntry struct {

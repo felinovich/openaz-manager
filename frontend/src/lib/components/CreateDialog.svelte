@@ -4,8 +4,9 @@
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
   import { appState, dispatch } from '#lib/state/app';
-  import type { ResourceFamily } from '#lib/client/types';
+  import type { OpenAzClient, ResourceContext, ResourceFamily } from '#lib/client/types';
 
+  export let client: OpenAzClient;
   interface FamilyOption {
     family: ResourceFamily;
     icon: string;
@@ -23,15 +24,100 @@
   ];
   let family: ResourceFamily | null = null;
   let name = '';
-  let group = 'rg-amaalquilar';
-  let location = 'Oeste de Europa';
+  let group = $appState.resources[0]?.resourceGroup ?? '';
+  let location = $appState.resources[0]?.location ?? 'westeurope';
+  let plan = '';
+  let runtime = 'NODE:22-lts';
+  let functionRuntime = 'node';
+  let storage = '';
+  let environment = '';
+  let image = '';
+  let databaseEngine: 'postgresql' | 'mysql' = 'postgresql';
+  let databaseCapacity = '2-vcore-general-purpose';
+  let vmImage = 'Ubuntu2404';
+  let vmSize = 'Standard_B2s';
+  let redundancy = 'Standard_LRS';
+  let addressPrefix = '10.0.0.0/16';
   let reviewed = false;
+  let confirmationPhrase = '';
+  let busy = false;
   $: validName = /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/.test(name);
+  $: expectedPhrase = `CREAR ${name}`;
+  $: validContract =
+    (family !== 'App Services' || (Boolean(plan.trim()) && Boolean(runtime.trim()))) &&
+    (family !== 'Functions' || (Boolean(storage.trim()) && Boolean(functionRuntime.trim()))) &&
+    (family !== 'Container Apps' || (Boolean(environment.trim()) && Boolean(image.trim()))) &&
+    (family !== 'Máquinas virtuales' || (Boolean(vmImage.trim()) && Boolean(vmSize.trim()))) &&
+    Boolean(group.trim() && location.trim());
 
-  function create(): void {
-    if (!family || !validName || !reviewed) return;
-    dispatch({ type: 'set-message', message: `${name}: formulario preparado. En modo local no se crea infraestructura en Azure.` });
-    dispatch({ type: 'close-dialog' });
+  async function create(): Promise<void> {
+    if (!family || !validName || !reviewed || busy || !$appState.environment.subscriptionId) return;
+    const types: Partial<Record<ResourceFamily, string>> = {
+      'App Services': 'Microsoft.Web/sites',
+      Functions: 'Microsoft.Web/sites/functionapp',
+      'Container Apps': 'Microsoft.App/containerApps',
+      'Máquinas virtuales': 'Microsoft.Compute/virtualMachines',
+      'Bases de datos': databaseEngine === 'mysql'
+        ? 'Microsoft.DBforMySQL/flexibleServers'
+        : 'Microsoft.DBforPostgreSQL/flexibleServers',
+      Almacenamiento: 'Microsoft.Storage/storageAccounts',
+      Redes: 'Microsoft.Network/virtualNetworks',
+      'Key Vault': 'Microsoft.KeyVault/vaults'
+    };
+    const families: Partial<Record<ResourceFamily, string>> = {
+      'App Services': 'appservice',
+      Functions: 'functions',
+      'Container Apps': 'containerapps',
+      'Máquinas virtuales': 'vm',
+      'Bases de datos': 'databases',
+      Almacenamiento: 'storage',
+      Redes: 'network',
+      'Key Vault': 'keyvault'
+    };
+    const type = types[family];
+    const adapter = families[family];
+    if (!type || !adapter) return;
+    const context: ResourceContext = {
+      account: $appState.environment.account ?? '',
+      tenant: $appState.environment.tenant ?? '',
+      subscription: $appState.environment.subscription ?? '',
+      subscriptionId: $appState.environment.subscriptionId,
+      resourceGroup: group,
+      resourceId: `/subscriptions/${$appState.environment.subscriptionId}/resourceGroups/${group}/providers/${type}/${name}`,
+      environment: $appState.resources[0]?.environment ?? 'Sin especificar'
+    };
+    const payload: Record<string, string | number | boolean> = {
+      type,
+      family: adapter,
+      location,
+      confirmationPhrase
+    };
+    if (family === 'App Services') Object.assign(payload, { plan, runtime });
+    if (family === 'Functions') Object.assign(payload, { 'storage-account': storage, runtime: functionRuntime });
+    if (family === 'Container Apps') Object.assign(payload, { environment, image });
+    if (family === 'Bases de datos') Object.assign(payload, { engine: databaseEngine, capacity: databaseCapacity });
+    if (family === 'Máquinas virtuales') Object.assign(payload, { image: vmImage, size: vmSize });
+    if (family === 'Almacenamiento') Object.assign(payload, { sku: redundancy });
+    if (family === 'Redes') Object.assign(payload, { 'address-prefix': addressPrefix });
+    busy = true;
+    try {
+      const operation = await client.runOperation({ kind: 'create', context, payload });
+      dispatch({ type: 'add-operation', operation });
+      dispatch({ type: 'select-panel', tab: 'Operaciones' });
+      dispatch({ type: 'close-dialog' });
+      dispatch({ type: 'set-message', message: `Creación iniciada para ${name}; el resultado se comprobará desde Azure.` });
+    } catch (error) {
+      dispatch({
+        type: 'set-error',
+        error: {
+          code: 'CREACION_NO_INICIADA',
+          message: 'No se pudo preparar la creación del recurso.',
+          detail: error instanceof Error ? error.message : String(error)
+        }
+      });
+    } finally {
+      busy = false;
+    }
   }
 </script>
 
@@ -47,27 +133,32 @@
       <button class="text-button" type="button" onclick={() => family = null}><Icon name="chevron-right" size={16} /> Cambiar familia</button>
       <div class="form-grid">
         <label class="full">Nombre<input data-autofocus bind:value={name} aria-describedby="name-hint" placeholder="nombre-del-recurso" /> <small id="name-hint" class:error={!validName && name.length > 0}>Entre 3 y 50 caracteres: minúsculas, números y guiones.</small></label>
-        <label>Grupo de recursos<select bind:value={group}><option>rg-amaalquilar</option><option>rg-administracion</option><option value="new">Crear grupo nuevo…</option></select></label>
-        <label>Región<select bind:value={location}><option>Oeste de Europa</option><option>Este de EE. UU.</option><option>Centro de Suecia</option></select></label>
+        <label>Grupo de recursos<input bind:value={group} placeholder="rg-existente" /></label>
+        <label>Región<input bind:value={location} placeholder="westeurope" /></label>
         <label>Cuenta<input disabled value={$appState.environment.account ?? 'Sin sesión'} /></label>
         <label>Suscripción<input disabled value={$appState.environment.subscription ?? 'Sin suscripción'} /></label>
       </div>
-      {#if family === 'App Services' || family === 'Functions'}
-        <div class="form-grid"><label>Plan<select><option>Crear plan Linux Premium v3</option><option>Basic B1 existente</option></select></label><label>Versión<select><option>Node.js 22</option><option>.NET 9</option><option>Python 3.13</option><option>Go en contenedor</option></select></label></div>
+      {#if family === 'App Services'}
+        <div class="form-grid"><label>Plan de App Service existente<input bind:value={plan} placeholder="Nombre o ID del plan" required /></label><label>Runtime<select bind:value={runtime}><option>NODE:22-lts</option><option>DOTNETCORE:9.0</option><option>PYTHON:3.13</option></select></label></div>
+      {:else if family === 'Functions'}
+        <div class="form-grid"><label>Cuenta de almacenamiento existente<input bind:value={storage} placeholder="st..." required /></label><label>Runtime<select bind:value={functionRuntime}><option value="node">Node.js</option><option value="dotnet-isolated">.NET aislado</option><option value="python">Python</option></select></label></div>
       {:else if family === 'Bases de datos'}
-        <div class="form-grid"><label>Motor<select><option>PostgreSQL Flexible Server</option><option>MySQL Flexible Server</option><option>Azure SQL Database</option></select></label><label>Capacidad<select><option>2 vCore · General Purpose</option><option>4 vCore · General Purpose</option></select></label></div>
+        <div class="form-grid"><label>Motor<select bind:value={databaseEngine}><option value="postgresql">PostgreSQL Flexible Server</option><option value="mysql">MySQL Flexible Server</option></select></label><label>Capacidad<select bind:value={databaseCapacity}><option value="2-vcore-general-purpose">2 vCore · General Purpose</option><option value="4-vcore-general-purpose">4 vCore · General Purpose</option></select></label></div>
       {:else if family === 'Container Apps'}
-        <div class="form-grid"><label>Entorno<select><option>Crear entorno Container Apps</option><option>entorno-compartido</option></select></label><label>Puerto<input value="8080" inputmode="numeric" /></label></div>
+        <div class="form-grid"><label>Entorno existente<input bind:value={environment} placeholder="Nombre del entorno" required /></label><label>Imagen<input bind:value={image} placeholder="registro/imagen:etiqueta" required /></label></div>
       {:else if family === 'Máquinas virtuales'}
-        <div class="form-grid"><label>Imagen<select><option>Ubuntu 24.04 LTS</option><option>Windows Server 2025</option></select></label><label>Tamaño<select><option>Standard_B2s</option><option>Standard_D2s_v5</option></select></label></div>
+        <div class="form-grid"><label>Imagen<select bind:value={vmImage}><option value="Ubuntu2404">Ubuntu 24.04 LTS</option><option value="Ubuntu2204">Ubuntu 22.04 LTS</option></select></label><label>Tamaño<select bind:value={vmSize}><option>Standard_B2s</option><option>Standard_D2s_v5</option></select></label></div>
       {:else if family === 'Almacenamiento'}
-        <div class="form-grid"><label>Redundancia<select><option>LRS</option><option>ZRS</option><option>GRS</option></select></label><label>Nivel<select><option>Hot</option><option>Cool</option></select></label></div>
+        <div class="form-grid"><label>SKU<select bind:value={redundancy}><option>Standard_LRS</option><option>Standard_ZRS</option><option>Standard_GRS</option></select></label><label>Acceso<select><option>Privado por defecto; ajustar después</option></select></label></div>
+      {:else if family === 'Redes'}
+        <div class="form-grid"><label>Prefijo de direcciones<input bind:value={addressPrefix} placeholder="10.0.0.0/16" /></label><label>Región<input bind:value={location} /></label></div>
       {/if}
       <div class="impact-card"><Icon name="info" size={22} /><div><strong>Resumen de impacto</strong><p>Se preparará 1 recurso {family} en {group}, suscripción «{$appState.environment.subscription}». Antes de crear se volverá a comprobar permisos, región, plan y costo estimado.</p></div></div>
       <label class="checkbox-row"><input type="checkbox" bind:checked={reviewed} /> He revisado cuenta, suscripción, grupo, nombre, región y entorno.</label>
+      <label>Confirmación reforzada<input bind:value={confirmationPhrase} placeholder={expectedPhrase} /><small>La creación del recurso no tiene aún un entorno de Azure clasificable.</small></label>
     </div>
   {/if}
-  <div slot="footer"><button class="button" type="button" onclick={() => dispatch({ type: 'close-dialog' })}>Cancelar</button>{#if family}<button class="button primary" type="button" disabled={!validName || !reviewed} onclick={create}>Revisar y crear</button>{/if}</div>
+  <div slot="footer"><button class="button" type="button" onclick={() => dispatch({ type: 'close-dialog' })}>Cancelar</button>{#if family}<button class="button primary" type="button" disabled={!validName || !validContract || !reviewed || busy || confirmationPhrase !== expectedPhrase} onclick={create}>{busy ? 'Creando…' : 'Revisar y crear'}</button>{/if}</div>
 </Modal>
 
 <style>

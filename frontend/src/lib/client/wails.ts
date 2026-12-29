@@ -2,6 +2,7 @@
 
 import type {
   AzureResource,
+  AppSetting,
   CostSummary,
   Environment,
   FileEntry,
@@ -13,9 +14,11 @@ import type {
   Operation,
   OperationRequest,
   PublicationRequest,
+  PublicationProfile,
   QueryRequest,
   QueryResult,
-  ResourceContext
+  ResourceContext,
+  SettingsUpdate
 } from './types';
 
 type Binding = NonNullable<NonNullable<Window['go']>['main']>['App'];
@@ -66,6 +69,10 @@ export class WailsClient implements OpenAzClient {
     return this.app().GetOperation(id);
   }
 
+  cancelOperation(id: string): Promise<Operation> {
+    return this.app().CancelOperation(id);
+  }
+
   listLogs(context: ResourceContext): Promise<LogEntry[]> {
     return this.app().ListLogs(context);
   }
@@ -76,5 +83,53 @@ export class WailsClient implements OpenAzClient {
 
   getCosts(context: ResourceContext): Promise<CostSummary> {
     return this.app().GetCosts(context);
+  }
+
+  listAppSettings(context: ResourceContext): Promise<AppSetting[]> {
+    return this.app().ListAppSettings(context);
+  }
+
+  updateAppSettings(request: SettingsUpdate): Promise<AppSetting[]> {
+    return this.app().UpdateAppSettings(request);
+  }
+
+  selectProjectDirectory(): Promise<string> {
+    return this.app().SelectProjectDirectory();
+  }
+
+  getPreference(key: string): Promise<string> {
+    return this.app().GetPreference(key);
+  }
+
+  setPreference(key: string, value: string): Promise<void> {
+    return this.app().SetPreference(key, value);
+  }
+
+  savePublicationProfile(profile: PublicationProfile): Promise<void> {
+    return this.app().SavePublicationProfile(profile);
+  }
+
+  listPublicationProfiles(identity: string): Promise<PublicationProfile[]> {
+    return this.app().ListPublicationProfiles(identity);
+  }
+
+  deletePublicationProfile(id: string, identity: string): Promise<void> {
+    return this.app().DeletePublicationProfile(id, identity);
+  }
+
+  listFavorites(context: ResourceContext): Promise<string[]> {
+    return this.app().ListFavorites(context);
+  }
+
+  listRecent(context: ResourceContext): Promise<string[]> {
+    return this.app().ListRecent(context);
+  }
+
+  toggleFavorite(context: ResourceContext, active: boolean): Promise<void> {
+    return this.app().ToggleFavorite(context, active);
+  }
+
+  registerRecent(context: ResourceContext): Promise<void> {
+    return this.app().RegisterRecent(context);
   }
 }

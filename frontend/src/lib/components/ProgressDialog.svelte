@@ -13,9 +13,9 @@
   let consoleBody: HTMLDivElement;
   const milestones = ['Compilación', 'Empaquetado', 'Transferencia', 'Implementación', 'Verificación'];
 
-  $: if ($activeOperation?.kind === 'publish' && $activeOperation.state === 'running' && !timer) {
+  $: if ($activeOperation && $activeOperation.state !== 'completed' && $activeOperation.state !== 'failed' && !timer) {
     timer = setInterval(refresh, 700);
-  } else if ((!$activeOperation || $activeOperation.state !== 'running') && timer) {
+  } else if ((!$activeOperation || $activeOperation.state === 'completed' || $activeOperation.state === 'failed') && timer) {
     clearInterval(timer);
     timer = undefined;
   }
@@ -34,6 +34,17 @@
       timer = undefined;
       dispatch({ type: 'set-error', error: { code: 'OPERACION_SIN_ESTADO', message: 'No fue posible actualizar la operación.', detail: error instanceof Error ? error.message : String(error) } });
     }
+
+  }
+
+  async function cancel(): Promise<void> {
+    if (!$activeOperation) return;
+    try {
+      const operation = await client.cancelOperation($activeOperation.id);
+      dispatch({ type: 'replace-operation', operation });
+    } catch (error) {
+      dispatch({ type: 'set-error', error: { code: 'CANCELACION_NO_CONFIRMADA', message: 'No se pudo solicitar la cancelación.', detail: error instanceof Error ? error.message : String(error) } });
+    }
   }
 
   function pause(): void {
@@ -45,6 +56,16 @@
     const text = $activeOperation?.events.map((event) => `${event.time} ${event.message}`).join('\n') ?? '';
     void navigator.clipboard?.writeText(text);
     dispatch({ type: 'set-message', message: 'Registro copiado sin datos secretos.' });
+  }
+
+  function download(): void {
+    const text = $activeOperation?.events.map((event) => `${event.time} [${event.level}] ${event.message}`).join('\n') ?? '';
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `openaz-${$activeOperation?.id ?? 'operacion'}.log`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 
   onDestroy(() => {
@@ -64,7 +85,7 @@
       {/each}
     </div>
     <section class="console">
-      <header><strong><span class="live-dot"></span>Registros en tiempo real</strong><div><button class="icon-button" type="button" aria-label={$appState.autoScroll ? 'Pausar desplazamiento' : 'Activar desplazamiento'} onclick={pause}><Icon name={$appState.autoScroll ? 'pause' : 'play'} size={18} /></button><button class="icon-button" type="button" aria-label="Copiar registros" onclick={copy}><Icon name="copy" size={18} /></button><button class="icon-button" type="button" aria-label="Descargar registros depurados" onclick={() => dispatch({ type: 'set-message', message: 'Registro depurado preparado para descarga.' })}><Icon name="download" size={18} /></button></div></header>
+      <header><strong><span class="live-dot"></span>Registros en tiempo real</strong><div><button class="icon-button" type="button" aria-label={$appState.autoScroll ? 'Pausar desplazamiento' : 'Activar desplazamiento'} onclick={pause}><Icon name={$appState.autoScroll ? 'pause' : 'play'} size={18} /></button><button class="icon-button" type="button" aria-label="Copiar registros" onclick={copy}><Icon name="copy" size={18} /></button><button class="icon-button" type="button" aria-label="Descargar registros depurados" onclick={download}><Icon name="download" size={18} /></button></div></header>
       <div class="console-body" bind:this={consoleBody}>
         {#each $activeOperation.events as event}<div class:success={event.level === 'success'} class:error={event.level === 'error'} class:warning={event.level === 'warning'}><time>{event.time}</time><code>{event.message}</code></div>{/each}
         {#if $activeOperation.state === 'running'}<span class="cursor">▌</span>{/if}
@@ -74,7 +95,7 @@
   {:else}
     <p>No se ha seleccionado ninguna operación.</p>
   {/if}
-  <div slot="footer"><span class="progress-caption">{$activeOperation?.state === 'completed' ? 'Publicación local de demostración completada.' : `Siguiente paso: ${milestones[Math.max(0, ($activeOperation?.currentStep ?? 1) - 1)] ?? 'verificación'}`}</span><span class="footer-spacer"></span><button class="button" type="button" onclick={() => dispatch({ type: 'close-dialog' })}>Continuar en segundo plano</button>{#if $activeOperation?.state === 'completed'}<button class="button primary" type="button" onclick={() => { dispatch({ type: 'select-tab', tab: 'Registros' }); dispatch({ type: 'close-dialog' }); }}>Ver resultado</button>{/if}</div>
+  <div slot="footer"><span class="progress-caption">{$activeOperation?.state === 'completed' ? 'La canalización terminó y se comprobó el destino.' : `Siguiente paso: ${milestones[Math.max(0, ($activeOperation?.currentStep ?? 1) - 1)] ?? 'verificación'}`}</span><span class="footer-spacer"></span>{#if $activeOperation?.state === 'running' || $activeOperation?.state === 'queued'}<button class="button" type="button" onclick={cancel}>Cancelar espera</button>{/if}<button class="button" type="button" onclick={() => dispatch({ type: 'close-dialog' })}>Continuar en segundo plano</button>{#if $activeOperation?.state === 'completed'}<button class="button primary" type="button" onclick={() => { dispatch({ type: 'select-tab', tab: 'Registros' }); dispatch({ type: 'close-dialog' }); }}>Ver resultado</button>{/if}</div>
 </Modal>
 
 <style>

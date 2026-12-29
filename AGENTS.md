@@ -9,3 +9,6 @@
 - Evita controles decorativos sin acción. Explica las capacidades no disponibles con el motivo y la solución. No ocultes fallos mediante datos de ejemplo.
 - Conserva LICENSE. Usa SPDX GPL-3.0-only para el código propio como interpretación de GPL v3. Revisa compatibilidad y atribuciones antes de distribuir bibliotecas, fuentes e iconos. Mantén los PNG como referencias de diseño fuera del binario. No presentes la aplicación como producto oficial de Microsoft.
 - Escribe mensajes, ayuda y documentación en español. Separa las cadenas traducibles. Mantén nombres de comandos, rutas y marcas exactos. No sustituyas la tecnología acordada.
+- La aplicación distribuida no tiene modo demostración ni datos de reserva. Los dobles y datos sintéticos existen únicamente en pruebas automatizadas.
+- Toda publicación ejecuta una estrategia derivada y revisable: compilación real, paquete, transferencia Azure, comprobación remota y verificación HTTP opcional. No marques una escritura como completa solo porque Azure CLI devolvió cero.
+- Kudu usa un token efímero obtenido de Azure CLI; no lo expongas, guardes ni reenvíes fuera del host verificado. Toda ruta local pertenece a una raíz elegida mediante el diálogo del escritorio.

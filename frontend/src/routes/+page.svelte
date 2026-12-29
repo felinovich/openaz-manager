@@ -19,10 +19,10 @@
   import Modal from '#lib/components/Modal.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Icon from '#lib/components/Icon.svelte';
+  import { EventsOff, EventsOn } from '../lib/wailsjs/runtime/runtime';
   import { createClient } from '#lib/client';
-  import type { OpenAzClient } from '#lib/client/types';
+  import type { AzureResource, OpenAzClient } from '#lib/client/types';
   import { appState, dispatch, selectedResource, resourceContext } from '#lib/state/app';
-  import { loadPreferences } from '#lib/state/preferences';
 
   const client: OpenAzClient = createClient();
   let initialized = false;
@@ -35,15 +35,16 @@
         ? []
         : await client.listResources();
       dispatch({ type: 'environment-loaded', environment, resources });
-      if (resources[0]) await loadResourceData(resources[0].id);
+      if (resources[0]) {
+        await loadResourceData(resources[0].id);
+        await loadReferences(resources[0]);
+      }
       initialized = true;
     } catch (error) {
       dispatch({ type: 'environment-loaded', environment: {
         mode: client.mode,
         state: 'degraded',
-        message: client.mode === 'demo'
-          ? 'No se pudo cargar el entorno local de demostración.'
-          : 'OpenAz Manager está conectado a Wails, pero no pudo consultar Azure.'
+        message: 'OpenAz Manager está conectado a Wails, pero no pudo consultar Azure.'
       }, resources: [] });
       showError('ENTORNO_NO_DISPONIBLE', 'No se pudo preparar el entorno.', error, initialize);
     }
@@ -66,8 +67,13 @@
     const resource = $appState.resources.find((item) => item.id === resourceId);
     if (!resource) return;
     const context = resourceContext(resource);
+    try {
+      await client.registerRecent(context);
+    } catch {
+      // El recurso se puede usar aunque el historial local no se pueda guardar.
+    }
     const results = await Promise.allSettled([
-        client.listFiles({ context, side: 'local', path: client.mode === 'demo' ? '~/Proyectos/amaalquilar-api/dist' : '' }),
+        client.listFiles({ context, side: 'local', path: '' }),
         client.listFiles({ context, side: 'remote', path: '/site/wwwroot' }),
         client.listLogs(context),
         client.getMetrics({ context, metric: 'cpu', range: '1h' }),
@@ -92,6 +98,17 @@
         message: 'Parte de este recurso no está disponible. Las consultas restantes se conservaron.'
       });
     }
+
+  }
+
+  async function loadReferences(resource: AzureResource): Promise<void> {
+    const context = resourceContext(resource);
+    const [favorites, recent] = await Promise.allSettled([
+      client.listFavorites(context),
+      client.listRecent(context)
+    ]);
+    if (favorites.status === 'fulfilled') dispatch({ type: 'set-favorites', ids: favorites.value });
+    if (recent.status === 'fulfilled') dispatch({ type: 'set-recent', ids: recent.value });
   }
 
   function showError(code: string, message: string, error: unknown, retry?: () => Promise<void>): void {
@@ -116,12 +133,35 @@
   }
 
   onMount(() => {
-    const preferences = loadPreferences();
-    if (preferences) {
-      dispatch({ type: 'set-theme', theme: preferences.theme });
-      dispatch({ type: 'set-compact', compact: preferences.compactMode });
-      dispatch({ type: 'set-notifications', enabled: preferences.notificationsEnabled });
-    }
+    void client.getPreference('ui.preferences.v1').then((raw) => {
+      if (!raw) return;
+      const preferences = JSON.parse(raw) as {
+        theme?: 'system' | 'light' | 'dark';
+        compactMode?: boolean;
+        notificationsEnabled?: boolean;
+        autoScroll?: boolean;
+        explorerOpen?: boolean;
+        panelOpen?: boolean;
+        mainTab?: 'Resumen' | 'Archivos' | 'Configuración' | 'Publicaciones' | 'Registros' | 'Métricas' | 'Costos';
+      };
+      if (preferences.theme && ['system', 'light', 'dark'].includes(preferences.theme)) {
+        dispatch({ type: 'set-theme', theme: preferences.theme });
+      }
+      if (typeof preferences.compactMode === 'boolean') {
+        dispatch({ type: 'set-compact', compact: preferences.compactMode });
+      }
+      if (typeof preferences.notificationsEnabled === 'boolean') {
+        dispatch({ type: 'set-notifications', enabled: preferences.notificationsEnabled });
+      }
+      if (typeof preferences.autoScroll === 'boolean') {
+        dispatch({ type: 'set-autoscroll', enabled: preferences.autoScroll });
+      }
+      if (preferences.explorerOpen === false) dispatch({ type: 'toggle-explorer' });
+      if (preferences.panelOpen === false) dispatch({ type: 'toggle-panel' });
+      if (preferences.mainTab) dispatch({ type: 'select-tab', tab: preferences.mainTab });
+    }).catch(() => {
+      // La preferencia ausente o el almacén no disponible no bloquea el arranque.
+    });
     applyTheme();
     void initialize();
     const media = matchMedia('(prefers-color-scheme: dark)');
@@ -140,9 +180,13 @@
       }
     };
     window.addEventListener('keydown', keydown);
+    EventsOn('auth:update', (line: string) => {
+      dispatch({ type: 'set-message', message: line });
+    });
     return () => {
       media.removeEventListener('change', themeChanged);
       window.removeEventListener('keydown', keydown);
+      EventsOff('auth:update');
     };
   });
 
@@ -164,7 +208,7 @@
 <div class:compact={$appState.compactMode} class="app-shell">
   <TopBar />
   <div class="workspace">
-    <div class:collapsed={!$appState.explorerOpen} class="sidebar-shell"><Explorer /></div>
+    <div class:collapsed={!$appState.explorerOpen} class="sidebar-shell"><Explorer {client} /></div>
     <main>
       {#if !$appState.explorerOpen}
         <button class="reopen-explorer" type="button" onclick={() => dispatch({ type: 'toggle-explorer' })}><Icon name="menu" size={18} /> Explorador</button>
@@ -174,9 +218,9 @@
         <div class="resource-content">
           {#if $appState.mainTab === 'Resumen'}<Summary />
           {:else if $appState.mainTab === 'Archivos'}<Files {client} />
-          {:else if $appState.mainTab === 'Configuración'}<Configuration />
-          {:else if $appState.mainTab === 'Publicaciones'}<Publications />
-          {:else}<Observability tab={$appState.mainTab} />{/if}
+          {:else if $appState.mainTab === 'Configuración'}<Configuration {client} />
+          {:else if $appState.mainTab === 'Publicaciones'}<Publications {client} />
+          {:else}<Observability {client} tab={$appState.mainTab} />{/if}
         </div>
         <BottomPanel {client} />
       {:else if $appState.loading}
@@ -192,23 +236,18 @@
       {/if}
     </main>
   </div>
-  <footer class="status-bar"><span class:connected={$appState.environment.state === 'connected' || $appState.environment.mode === 'demo'}><i></i>{$appState.environment.mode === 'demo' ? 'Demo local: sin conexión ni cambios en Azure' : $appState.environment.message}</span><span>{$appState.environment.azVersion ?? 'Azure CLI no detectado'}<button type="button" onclick={() => dispatch({ type: 'toggle-explorer' })}>{$appState.explorerOpen ? 'Ocultar explorador' : 'Mostrar explorador'}</button></span></footer>
+  <footer class="status-bar"><span class:connected={$appState.environment.state === 'connected'}><i></i>{$appState.environment.message}</span><span>{$appState.environment.azVersion ?? 'Azure CLI no detectado'}<button type="button" onclick={() => dispatch({ type: 'toggle-explorer' })}>{$appState.explorerOpen ? 'Ocultar explorador' : 'Mostrar explorador'}</button></span></footer>
   {#if $appState.message}<div class="toast" role="status"><Icon name="info" size={18} /><span>{$appState.message}</span><button class="icon-button" type="button" aria-label="Cerrar aviso" onclick={() => dispatch({ type: 'set-message', message: null })}><Icon name="close" size={16} /></button></div>{/if}
 </div>
 
 {#if $appState.dialog === 'search'}<SearchDialog />
 {:else if $appState.dialog === 'preferences'}<PreferencesDialog {client} />
-{:else if $appState.dialog === 'create'}<CreateDialog />
+{:else if $appState.dialog === 'create'}<CreateDialog {client} />
 {:else if $appState.dialog === 'publish'}<PublishWizard {client} />
 {:else if $appState.dialog === 'progress'}<ProgressDialog {client} />
 {:else if $appState.dialog === 'notifications'}
   <Modal title="Notificaciones" eyebrow="Actividad local" onclose={closeDialog}>
-    <div class="notifications-list"><article><span class="notification-ok"><Icon name="check" size={19} /></span><div><strong>{$appState.environment.mode === 'demo' ? 'Entorno de demostración listo' : 'Conexión preparada'}</strong><p>{$appState.environment.message}</p><small>Ahora</small></div></article>{#each $appState.operations.slice(0, 5) as operation}<article><span><Icon name={operation.state === 'failed' ? 'error' : 'sync'} size={19} /></span><div><strong>{operation.message}</strong><p>{operation.target}</p><small>{operation.startedAt.slice(11, 16)}</small></div><button class="button" type="button" onclick={() => { dispatch({ type: 'set-active-operation', id: operation.id }); dispatch({ type: 'open-dialog', dialog: 'progress' }); }}>Abrir</button></article>{/each}</div>
-  </Modal>
-{:else if $appState.dialog === 'confirm'}
-  <Modal title="Confirmar eliminación" eyebrow="Acción destructiva" onclose={closeDialog}>
-    <div class="confirm-body"><span><Icon name="warning" size={32} /></span><p>Esta interfaz solo prepara la acción. En modo conectado, Go debe volver a consultar el destino y pedir una confirmación específica antes de eliminar.</p><label>Escribe el nombre exacto del elemento<input placeholder="nombre exacto" /></label></div>
-    <div slot="footer"><button class="button" type="button" onclick={closeDialog}>Cancelar</button><button class="button danger-button" type="button" onclick={() => { closeDialog(); dispatch({ type: 'set-message', message: 'No se eliminó ningún elemento: falta confirmación del backend.' }); }}>Preparar eliminación</button></div>
+    <div class="notifications-list"><article><span class="notification-ok"><Icon name="check" size={19} /></span><div><strong>Diagnóstico de conexión</strong><p>{$appState.environment.message}</p><small>Ahora</small></div></article>{#each $appState.operations.slice(0, 5) as operation}<article><span><Icon name={operation.state === 'failed' ? 'error' : 'sync'} size={19} /></span><div><strong>{operation.message}</strong><p>{operation.target}</p><small>{operation.startedAt.slice(11, 16)}</small></div><button class="button" type="button" onclick={() => { dispatch({ type: 'set-active-operation', id: operation.id }); dispatch({ type: 'open-dialog', dialog: 'progress' }); }}>Abrir</button></article>{/each}</div>
   </Modal>
 {:else if $appState.dialog === 'error' && $appState.error}
   <Modal title={$appState.error.message} eyebrow={$appState.error.code} onclose={closeDialog}>

@@ -19,8 +19,14 @@ Usa un ejecutable az de prueba y servidores HTTP locales con respuestas ficticia
 | Diseño | Capturar las cuatro vistas a 1584 × 992 y comparar con referencias. Revisar 1280 × 800 y 1024 × 720, escalado alto, tema oscuro, navegación por teclado y foco. |
 | Distribución | Construir por sistema y comprobar apertura sin servidor de desarrollo. Informar por separado compilación, ejecución gráfica y pruebas con Azure real. |
 
-## Recorrido de demostración
+## Recorrido de prueba local
 
-Cargar localmente una suscripción de prueba Felmabit, grupo rg-amaalquilar y aplicación amaalquilar-api. Abrir resumen, alternar a archivos, transferir config.json ficticio, abrir Publicar, elegir proyecto Go, confirmar Linux amd64 y perfil API Producción. Simular un paquete de 24 MB. Mantener disponible la vista durante Implementación y luego completar la verificación de /salud. Repetir con error y comprobar la recuperación. El modo de demostración debe estar señalado y aislado del entorno real.
+Ejecutar los dobles con `go test ./...` y `npm --prefix frontend test`. El
+recorrido Go crea una carpeta relativa al repositorio, un ejecutable `az` local,
+cuenta, grupo y App Service sintéticos. Nunca se consulta Azure. Prueba el
+inventario con contexto completo, la verificación posterior a una acción, el
+inicio/detención de trabajos, una publicación Go compilada realmente, un ZIP,
+una respuesta HTTP local, Kudu con `httptest`, transferencia de bytes y
+configuración transmitida en archivo privado sin secretos en argumentos.
 
 En VERIFICACION.md anotar por caso el sistema, comando o recorrido, evidencia, resultado y limitación. Una prueba simulada satisfactoria no acredita conectividad real. Dejar las comprobaciones reales pendientes para un entorno autorizado.

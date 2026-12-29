@@ -3,6 +3,7 @@
 package azure
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/felinovich/openaz-manager/internal/models"
@@ -107,19 +109,48 @@ type ResultadoCLI struct {
 }
 
 type Runner struct {
-	Ejecutable Ejecutable
-	Entorno    []string
-	Timeout    time.Duration
+	Ejecutable   Ejecutable
+	Entorno      []string
+	Timeout      time.Duration
+	Concurrencia int
+	muSemaforo   sync.Mutex
+	semaforo     chan struct{}
 }
 
 func NuevoRunner(e Ejecutable) *Runner {
-	return &Runner{Ejecutable: e, Timeout: timeoutPredeterminado}
+	return &Runner{
+		Ejecutable: e, Timeout: timeoutPredeterminado,
+		Concurrencia: 4, semaforo: make(chan struct{}, 4),
+	}
 }
 
 func (r *Runner) Version(ctx context.Context) (map[string]any, error) {
 	var salida map[string]any
 	err := r.JSON(ctx, []string{"version", "--output", "json", "--only-show-errors"}, &salida)
 	return salida, err
+}
+
+func (r *Runner) Token(ctx context.Context, suscripcion, recurso string) (string, error) {
+	var respuesta struct {
+		AccessToken string `json:"accessToken"`
+	}
+	if err := r.JSON(ctx, []string{
+		"account", "get-access-token",
+		"--resource", recurso,
+		"--subscription", suscripcion,
+		"--output", "json", "--only-show-errors",
+	}, &respuesta); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(respuesta.AccessToken) == "" {
+		return "", models.NuevoError(
+			"token_no_disponible",
+			"Azure CLI no proporcionó un token de acceso utilizable.",
+			nil,
+			false,
+		)
+	}
+	return respuesta.AccessToken, nil
 }
 
 func (r *Runner) JSON(ctx context.Context, args []string, destino any) error {
@@ -142,6 +173,13 @@ func (r *Runner) JSON(ctx context.Context, args []string, destino any) error {
 }
 
 func (r *Runner) Ejecutar(ctx context.Context, args []string) (ResultadoCLI, error) {
+	return r.EjecutarStream(ctx, args, nil)
+}
+
+// EjecutarStream captura siempre ambas salidas y, si se proporciona callback,
+// entrega líneas depuradas mientras el proceso sigue activo. El callback nunca
+// recibe credenciales: los consumidores deben usarlo solo para estado de trabajos.
+func (r *Runner) EjecutarStream(ctx context.Context, args []string, callback func(string, bool)) (ResultadoCLI, error) {
 	if r == nil || r.Ejecutable.Ruta == "" {
 		return ResultadoCLI{}, models.NuevoError("az_no_configurado", "Azure CLI no está configurado.", nil, false)
 	}
@@ -155,20 +193,73 @@ func (r *Runner) Ejecutar(ctx context.Context, args []string) (ResultadoCLI, err
 	}
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	r.muSemaforo.Lock()
+	semaforo := r.semaforo
+	concurrencia := r.Concurrencia
+	if concurrencia <= 0 {
+		concurrencia = 4
+	}
+	if semaforo == nil || cap(semaforo) != concurrencia {
+		semaforo = make(chan struct{}, concurrencia)
+		r.semaforo = semaforo
+	}
+	r.muSemaforo.Unlock()
+	select {
+	case semaforo <- struct{}{}:
+		defer func() { <-semaforo }()
+	case <-execCtx.Done():
+		return ResultadoCLI{}, models.NuevoError("az_tiempo_agotado", "Azure CLI no estaba disponible para iniciar la consulta.", execCtx.Err(), true)
+	}
 
 	todosArgs := append([]string{}, r.Ejecutable.Argumentos...)
 	todosArgs = append(todosArgs, limpios...)
 	cmd := exec.CommandContext(execCtx, r.Ejecutable.Ruta, todosArgs...)
 	cmd.Env = append(os.Environ(), r.Entorno...)
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
 	inicio := time.Now()
+	if callback == nil {
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+	} else {
+		salida, err := cmd.StdoutPipe()
+		if err != nil {
+			return ResultadoCLI{}, err
+		}
+		errores, err := cmd.StderrPipe()
+		if err != nil {
+			return ResultadoCLI{}, err
+		}
+		if err := cmd.Start(); err != nil {
+			return ResultadoCLI{}, err
+		}
+		hecho := make(chan struct{}, 2)
+		consumir := func(lector interface{ Read([]byte) (int, error) }, destino *bytes.Buffer, esError bool) {
+			escanner := bufio.NewScanner(lector)
+			escanner.Buffer(make([]byte, 4096), 1024*1024)
+			for escanner.Scan() {
+				linea := models.Depurar(escanner.Text())
+				_, _ = destino.WriteString(linea)
+				_ = destino.WriteByte('\n')
+				callback(linea, esError)
+			}
+			hecho <- struct{}{}
+		}
+		go consumir(salida, &stdout, false)
+		go consumir(errores, &stderr, true)
+		err = cmd.Wait()
+		<-hecho
+		<-hecho
+		return r.resultadoCLI(execCtx, limpios, inicio, stdout, stderr, err)
+	}
 	err = cmd.Run()
+	return r.resultadoCLI(execCtx, limpios, inicio, stdout, stderr, err)
+}
+
+func (r *Runner) resultadoCLI(execCtx context.Context, args []string, inicio time.Time, stdout, stderr bytes.Buffer, err error) (ResultadoCLI, error) {
 	resultado := ResultadoCLI{
 		Stdout:   stdout.Bytes(),
 		Stderr:   models.Depurar(stderr.String()),
-		Args:     append([]string(nil), limpios...),
+		Args:     append([]string(nil), args...),
 		Duracion: time.Since(inicio),
 	}
 	if err != nil {
@@ -185,7 +276,10 @@ func (r *Runner) Ejecutar(ctx context.Context, args []string) (ResultadoCLI, err
 			codigo, mensaje, reintento = "az_tiempo_agotado", "Azure CLI no respondió a tiempo.", true
 		}
 		errores := stderr.String()
-		if strings.Contains(strings.ToLower(errores), "az login") {
+		if errors.Is(causa, context.Canceled) || errors.Is(causa, context.DeadlineExceeded) {
+			// Conserva la causa del contexto; reclasificar por stderr podría
+			// presentar una cancelación local como éxito o fallo ajeno.
+		} else if strings.Contains(strings.ToLower(errores), "az login") {
 			codigo = "sesion_vencida"
 			mensaje = "La sesión de Azure ha vencido. Inicia sesión de nuevo."
 		} else {
@@ -231,7 +325,7 @@ func clasificarErrorCLI(stderr string) (string, string, bool) {
 var comandosPermitidos = map[string]bool{
 	"version": true, "login": true, "logout": true, "account": true, "group": true, "resource": true,
 	"webapp": true, "functionapp": true, "containerapp": true,
-	"storage": true, "vm": true, "network": true, "keyvault": true,
+	"appservice": true, "storage": true, "vm": true, "network": true, "keyvault": true,
 	"postgres": true, "mysql": true, "sql": true, "monitor": true,
 	"consumption": true, "costmanagement": true, "rest": true,
 }
@@ -264,10 +358,19 @@ func ComandoVisible(args []string) string {
 	ordenados := append([]string(nil), args...)
 	partes := make([]string, 0, len(ordenados)+1)
 	partes = append(partes, "az")
+	ocultarSiguiente := false
 	for _, parte := range ordenados {
+		if ocultarSiguiente {
+			partes = append(partes, "***")
+			ocultarSiguiente = false
+			continue
+		}
 		parts := strings.SplitN(parte, "=", 2)
 		if len(parts) == 2 && esSensible(parts[0]) {
 			parte = parts[0] + "=***"
+		}
+		if strings.HasPrefix(parte, "--") && esSensible(strings.TrimPrefix(parte, "--")) {
+			ocultarSiguiente = true
 		}
 		partes = append(partes, quoteVisible(parte))
 	}

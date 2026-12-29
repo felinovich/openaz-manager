@@ -31,15 +31,23 @@ type Motor struct {
 	adaptadores map[string]azure.Adaptador
 	store       *store.Store
 	handler     EventoHandler
-	demo        bool
 	ahora       func() time.Time
 }
 
 type controlTrabajo struct {
 	snapshot models.TrabajoSnapshot
 	cancel   context.CancelFunc
-	remoto   bool
 }
+
+type ActualizacionTrabajo struct {
+	Hito       string
+	Mensaje    string
+	Porcentaje *float64
+	Bytes      int64
+	TotalBytes int64
+}
+
+type EjecutarTarea func(context.Context, func(ActualizacionTrabajo)) error
 
 func Nuevo(adaptadores map[string]azure.Adaptador, almacen *store.Store) *Motor {
 	return &Motor{
@@ -51,8 +59,11 @@ func Nuevo(adaptadores map[string]azure.Adaptador, almacen *store.Store) *Motor 
 	}
 }
 
-func (m *Motor) SetHandler(handler EventoHandler) { m.handler = handler }
-func (m *Motor) SetDemo(demo bool)                { m.demo = demo }
+func (m *Motor) SetHandler(handler EventoHandler) {
+	m.mu.Lock()
+	m.handler = handler
+	m.mu.Unlock()
+}
 
 func (m *Motor) RegistrarPlan(plan models.OperacionPlan) {
 	m.mu.Lock()
@@ -111,7 +122,11 @@ func (m *Motor) Iniciar(ctx context.Context, req models.IniciarOperacionRequest)
 	}
 	if plan.Impacto.RequiereTexto != "" && req.FraseConfirmacion != plan.Impacto.RequiereTexto {
 		return models.TrabajoSnapshot{}, models.NuevoError(
-			"nombre_confirmacion", "Escribe el nombre exacto del grupo para confirmar su eliminación.", nil, false)
+			"texto_confirmacion",
+			"Escribe exactamente «"+plan.Impacto.RequiereTexto+"» para confirmar esta operación.",
+			nil,
+			false,
+		)
 	}
 	id, err := nuevoID("job")
 	if err != nil {
@@ -121,24 +136,93 @@ func (m *Motor) Iniciar(ctx context.Context, req models.IniciarOperacionRequest)
 	trabajo := models.TrabajoSnapshot{
 		ID: id, PlanID: plan.ID, Tipo: plan.Request.Accion, Contexto: plan.Request.Contexto,
 		Estado: models.TrabajoPendiente, Hito: "confirmado", Mensaje: "Operación preparada.",
-		CreadoUTC: ahora, ActualizadoUTC: ahora, Secuencia: 1, Cancelable: true, Demostracion: m.demo,
+		CreadoUTC: ahora, ActualizadoUTC: ahora, Secuencia: 1, Cancelable: true,
 	}
 	execCtx, cancel := context.WithCancel(ctx)
 	control := &controlTrabajo{snapshot: trabajo, cancel: cancel}
 	m.mu.Lock()
 	m.trabajos[id] = control
 	m.mu.Unlock()
-	m.publicar(control.snapshot)
+	m.publicar(trabajo)
 
 	adaptador := m.adaptadores[plan.Request.Familia]
 	go m.ejecutar(execCtx, cancel, plan, control, adaptador)
 	return trabajo, nil
 }
 
+// IniciarTarea registra una canalización local compleja que el navegador no
+// puede construir: el ejecutor está cerrado dentro de Go y se limita a las
+// herramientas y destinos preparados por la aplicación.
+func (m *Motor) IniciarTarea(
+	ctx context.Context,
+	tipo string,
+	contexto models.ContextoAzure,
+	ejecutor EjecutarTarea,
+) (models.TrabajoSnapshot, error) {
+	if err := contexto.Validar(); err != nil {
+		return models.TrabajoSnapshot{}, err
+	}
+	if ejecutor == nil {
+		return models.TrabajoSnapshot{}, models.NuevoError("tarea_incompleta", "La tarea no tiene un ejecutor.", nil, false)
+	}
+	id, err := nuevoID("job")
+	if err != nil {
+		return models.TrabajoSnapshot{}, err
+	}
+	ahora := m.ahora()
+	trabajo := models.TrabajoSnapshot{
+		ID: id, PlanID: "tarea_" + id, Tipo: tipo, Contexto: contexto,
+		Estado: models.TrabajoPendiente, Hito: "confirmado",
+		Mensaje:   "Tarea confirmada. Preparando la primera etapa.",
+		CreadoUTC: ahora, ActualizadoUTC: ahora, Secuencia: 1, Cancelable: true,
+	}
+	execCtx, cancel := context.WithCancel(ctx)
+	control := &controlTrabajo{snapshot: trabajo, cancel: cancel}
+	m.mu.Lock()
+	m.trabajos[id] = control
+	m.mu.Unlock()
+	m.publicar(trabajo)
+	go m.ejecutarTarea(execCtx, cancel, control, ejecutor)
+	return trabajo, nil
+}
+
+func (m *Motor) ejecutarTarea(ctx context.Context, cancel context.CancelFunc, control *controlTrabajo, ejecutar EjecutarTarea) {
+	defer cancel()
+	actualizar := func(actualizacion ActualizacionTrabajo) {
+		m.actualizarDetalle(control, models.TrabajoEjecutando, actualizacion)
+	}
+	m.actualizar(control, models.TrabajoEjecutando, "inicio", "La canalización real ha comenzado.", nil)
+	if err := ejecutar(ctx, actualizar); err != nil {
+		estado := models.TrabajoFallido
+		p := models.ComoProblema(err)
+		if errors.Is(err, context.Canceled) || p.Codigo == "operacion_cancelada" {
+			estado = models.TrabajoEstadoIncierto
+			p = models.NuevoError(
+				"cancelacion_local",
+				"Se interrumpió la espera local. La operación remota puede haber continuado.",
+				err,
+				false,
+			).Problema
+		}
+		m.actualizar(control, estado, m.hito(control), p.Mensaje, &p)
+		return
+	}
+	if err := contextoCancelado(ctx); err != nil {
+		p := models.NuevoError(
+			"cancelacion_local",
+			"Se interrumpió la espera local. La operación remota puede haber continuado.",
+			err,
+			false,
+		).Problema
+		m.actualizar(control, models.TrabajoEstadoIncierto, m.hito(control), p.Mensaje, &p)
+		return
+	}
+	m.actualizar(control, models.TrabajoCompletado, "verificacion", "Canalización completada con resultado comprobado.", nil)
+}
+
 func (m *Motor) ejecutar(ctx context.Context, cancel context.CancelFunc, plan models.OperacionPlan, control *controlTrabajo, adaptador azure.Adaptador) {
 	defer cancel()
 	m.actualizar(control, models.TrabajoEjecutando, "ejecucion", "Ejecutando con Azure CLI.", nil)
-	control.remoto = true
 	if err := adaptador.Ejecutar(ctx, plan.Request); err != nil {
 		estado := models.TrabajoFallido
 		p := models.ComoProblema(err)
@@ -154,11 +238,30 @@ func (m *Motor) ejecutar(ctx context.Context, cancel context.CancelFunc, plan mo
 		m.actualizar(control, estado, "final", p.Mensaje, &p)
 		return
 	}
+	if err := contextoCancelado(ctx); err != nil {
+		p := models.NuevoError(
+			"cancelacion_local",
+			"Se interrumpió la espera local. La acción puede haber continuado en Azure.",
+			err,
+			false,
+		).Problema
+		m.actualizar(control, models.TrabajoEstadoIncierto, "final", p.Mensaje, &p)
+		return
+	}
 	m.actualizar(control, models.TrabajoCompletado, "verificacion", "Operación completada.", nil)
 }
 
 func (m *Motor) actualizar(control *controlTrabajo, estado models.EstadoTrabajo, hito, mensaje string, problema *models.Problema) {
 	m.mu.Lock()
+	if control.snapshot.Estado == models.TrabajoCancelacionPedida {
+		switch estado {
+		case models.TrabajoPendiente, models.TrabajoEjecutando, models.TrabajoCompletado:
+			estado = models.TrabajoEstadoIncierto
+			hito = "final"
+			mensaje = "La cancelación no puede confirmar el resultado remoto."
+			problema = nil
+		}
+	}
 	control.snapshot.Estado = estado
 	control.snapshot.Hito = hito
 	control.snapshot.Mensaje = models.Depurar(mensaje)
@@ -166,7 +269,38 @@ func (m *Motor) actualizar(control *controlTrabajo, estado models.EstadoTrabajo,
 	control.snapshot.ActualizadoUTC = m.ahora()
 	control.snapshot.Secuencia++
 	control.snapshot.Cancelable = estado == models.TrabajoEjecutando || estado == models.TrabajoPendiente
-	copia := control.snapshot
+	copia := copiarSnapshot(control.snapshot)
+	m.mu.Unlock()
+	m.publicar(copia)
+}
+
+func (m *Motor) actualizarDetalle(control *controlTrabajo, estado models.EstadoTrabajo, cambio ActualizacionTrabajo) {
+	m.mu.Lock()
+	if control.snapshot.Estado == models.TrabajoCancelacionPedida {
+		m.mu.Unlock()
+		return
+	}
+	control.snapshot.Estado = estado
+	if cambio.Hito != "" {
+		control.snapshot.Hito = cambio.Hito
+	}
+	control.snapshot.Mensaje = models.Depurar(cambio.Mensaje)
+	if cambio.Porcentaje != nil {
+		porcentaje := *cambio.Porcentaje
+		control.snapshot.Porcentaje = &porcentaje
+	} else {
+		control.snapshot.Porcentaje = nil
+	}
+	if cambio.Bytes >= 0 {
+		control.snapshot.Bytes = cambio.Bytes
+	}
+	if cambio.TotalBytes >= 0 {
+		control.snapshot.TotalBytes = cambio.TotalBytes
+	}
+	control.snapshot.ActualizadoUTC = m.ahora()
+	control.snapshot.Secuencia++
+	control.snapshot.Cancelable = estado == models.TrabajoEjecutando
+	copia := copiarSnapshot(control.snapshot)
 	m.mu.Unlock()
 	m.publicar(copia)
 }
@@ -177,19 +311,22 @@ func (m *Motor) publicar(trabajo models.TrabajoSnapshot) {
 		_ = m.store.GuardarTrabajo(context.Background(), trabajo, trabajo.PlanID)
 		_ = m.store.GuardarEvento(context.Background(), evento)
 	}
-	if m.handler != nil {
-		m.handler(evento)
+	m.mu.RLock()
+	handler := m.handler
+	m.mu.RUnlock()
+	if handler != nil {
+		handler(evento)
 	}
 }
 
 func (m *Motor) Snapshot(id string) (models.TrabajoSnapshot, error) {
 	m.mu.RLock()
+	defer m.mu.RUnlock()
 	control, ok := m.trabajos[id]
-	m.mu.RUnlock()
 	if !ok {
 		return models.TrabajoSnapshot{}, models.NuevoError("trabajo_no_encontrado", "No se encontró el trabajo.", nil, false)
 	}
-	return control.snapshot, nil
+	return copiarSnapshot(control.snapshot), nil
 }
 
 func (m *Motor) Snapshots() []models.TrabajoSnapshot {
@@ -197,7 +334,7 @@ func (m *Motor) Snapshots() []models.TrabajoSnapshot {
 	defer m.mu.RUnlock()
 	resultado := make([]models.TrabajoSnapshot, 0, len(m.trabajos))
 	for _, control := range m.trabajos {
-		resultado = append(resultado, control.snapshot)
+		resultado = append(resultado, copiarSnapshot(control.snapshot))
 	}
 	return resultado
 }
@@ -210,7 +347,7 @@ func (m *Motor) Cancelar(id string) (models.TrabajoSnapshot, error) {
 		return models.TrabajoSnapshot{}, models.NuevoError("trabajo_no_encontrado", "No se encontró el trabajo.", nil, false)
 	}
 	if !control.snapshot.Cancelable {
-		copia := control.snapshot
+		copia := copiarSnapshot(control.snapshot)
 		m.mu.Unlock()
 		return copia, nil
 	}
@@ -219,7 +356,7 @@ func (m *Motor) Cancelar(id string) (models.TrabajoSnapshot, error) {
 	control.snapshot.ActualizadoUTC = m.ahora()
 	control.snapshot.Secuencia++
 	control.snapshot.Cancelable = false
-	copia := control.snapshot
+	copia := copiarSnapshot(control.snapshot)
 	cancel := control.cancel
 	m.mu.Unlock()
 	cancel()
@@ -241,6 +378,34 @@ func tokenAleatorio() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(b), nil
+}
+
+func (m *Motor) hito(control *controlTrabajo) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return control.snapshot.Hito
+}
+
+func copiarSnapshot(trabajo models.TrabajoSnapshot) models.TrabajoSnapshot {
+	copia := trabajo
+	if trabajo.Porcentaje != nil {
+		porcentaje := *trabajo.Porcentaje
+		copia.Porcentaje = &porcentaje
+	}
+	if trabajo.Problema != nil {
+		problema := *trabajo.Problema
+		copia.Problema = &problema
+	}
+	return copia
+}
+
+func contextoCancelado(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	default:
+		return nil
+	}
 }
 
 func IdentificadorValido(valor string) bool {

@@ -14,7 +14,6 @@ type DiagnosticoAzure struct {
 	Version         string    `json:"version,omitempty"`
 	Actualizaciones []string  `json:"actualizaciones,omitempty"`
 	Problema        *Problema `json:"problema,omitempty"`
-	Demostracion    bool      `json:"demostracion"`
 }
 
 type Cuenta struct {
@@ -64,8 +63,26 @@ func (c ContextoAzure) Validar() error {
 	if strings.TrimSpace(c.SuscripcionID) == "" {
 		return NuevoError("contexto_incompleto", "Selecciona una suscripción antes de continuar.", nil, false)
 	}
-	if c.RecursoID != "" && !strings.HasPrefix(strings.ToLower(c.RecursoID), "/subscriptions/") {
-		return NuevoError("recurso_invalido", "El identificador del recurso no es válido.", nil, false)
+	if c.RecursoID != "" {
+		segmentos := strings.Split(strings.Trim(c.RecursoID, "/"), "/")
+		indiceSuscripcion := -1
+		indiceGrupo := -1
+		for i, segmento := range segmentos {
+			switch strings.ToLower(segmento) {
+			case "subscriptions":
+				indiceSuscripcion = i
+			case "resourcegroups":
+				indiceGrupo = i
+			}
+		}
+		if indiceSuscripcion < 0 || indiceSuscripcion+1 >= len(segmentos) ||
+			!strings.EqualFold(segmentos[indiceSuscripcion+1], c.SuscripcionID) {
+			return NuevoError("recurso_invalido", "El identificador del recurso no pertenece a la suscripción indicada.", nil, false)
+		}
+		if c.Grupo != "" && (indiceGrupo < 0 || indiceGrupo+1 >= len(segmentos) ||
+			!strings.EqualFold(segmentos[indiceGrupo+1], c.Grupo)) {
+			return NuevoError("recurso_grupo_invalido", "El identificador del recurso no pertenece al grupo indicado.", nil, false)
+		}
 	}
 	return nil
 }

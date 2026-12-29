@@ -2,14 +2,18 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "OpenAz: depurar en modo demo",
+      "name": "OpenAz: depurar diagnóstico sin cuenta",
       "type": "go",
       "request": "launch",
       "mode": "debug",
       "program": "${workspaceFolder}",
       "cwd": "${workspaceFolder}",
-      "env": {
-        "OPENAZ_DEMO": "1"
+      "buildFlags": "-tags=production,desktop,debug",
+      "osx": {
+        "env": {
+          "CGO_CFLAGS": "-mmacosx-version-min=10.13",
+          "CGO_LDFLAGS": "-framework UniformTypeIdentifiers -mmacosx-version-min=10.13"
+        }
       },
       "preLaunchTask": "OpenAz: compilar interfaz",
       "console": "integratedTerminal"
@@ -21,8 +25,12 @@
       "mode": "debug",
       "program": "${workspaceFolder}",
       "cwd": "${workspaceFolder}",
-      "env": {
-        "OPENAZ_DEMO": "0"
+      "buildFlags": "-tags=production,desktop,debug",
+      "osx": {
+        "env": {
+          "CGO_CFLAGS": "-mmacosx-version-min=10.13",
+          "CGO_LDFLAGS": "-framework UniformTypeIdentifiers -mmacosx-version-min=10.13"
+        }
       },
       "preLaunchTask": "OpenAz: compilar interfaz",
       "console": "integratedTerminal"

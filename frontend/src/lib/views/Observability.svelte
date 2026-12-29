@@ -3,10 +3,12 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte';
   import LineChart from '#lib/components/LineChart.svelte';
-  import { appState, dispatch } from '#lib/state/app';
+  import { appState, dispatch, resourceContext, selectedResource } from '#lib/state/app';
   import type { MainTab } from '#lib/state/app';
+  import type { OpenAzClient } from '#lib/client/types';
 
   export let tab: MainTab;
+  export let client: OpenAzClient;
   let range = '1 hora';
   let logFilter = '';
   let following = true;
@@ -14,11 +16,35 @@
   $: filteredLogs = $appState.logs.filter((entry) =>
     `${entry.level} ${entry.message}`.toLowerCase().includes(logFilter.toLowerCase())
   );
+
+  function downloadLogs(): void {
+    const contenido = filteredLogs.map((entry) => `${entry.time} [${entry.level}] ${entry.message}`).join('\n');
+    const url = URL.createObjectURL(new Blob([contenido], { type: 'text/plain;charset=utf-8' }));
+    const enlace = document.createElement('a');
+    enlace.href = url;
+    enlace.download = `openaz-registros-${$selectedResource?.name ?? 'recurso'}.txt`;
+    enlace.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function reloadMetrics(): Promise<void> {
+    if (!$selectedResource) return;
+    const context = resourceContext($selectedResource);
+    const code = range === '1 hora' ? '1h' : range === '6 horas' ? '6h' : range === '24 horas' ? '24h' : '7d';
+    const metrics = ['cpu', 'memory', 'requests', 'errors'] as const;
+    const results = await Promise.allSettled(metrics.map((metric) => client.getMetrics({ context, metric, range: code })));
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') dispatch({ type: 'set-metric', metric: metrics[index], series: result.value });
+    });
+    if (results.some((result) => result.status === 'rejected')) {
+      dispatch({ type: 'set-message', message: 'Una o más métricas no están disponibles para el intervalo seleccionado.' });
+    }
+  }
 </script>
 
 {#if tab === 'Registros'}
   <section class="observability-card">
-    <header><div><h2>Registros de aplicación</h2><p>Salida depurada y limitada. Las credenciales no se conservan.</p></div><div class="section-actions"><button class="button" type="button" onclick={() => dispatch({ type: 'set-message', message: 'Se preparó una descarga depurada de los registros locales.' })}><Icon name="download" size={17} /> Descargar</button><button class="button primary" type="button" onclick={() => following = !following}><Icon name={following ? 'pause' : 'play'} size={17} /> {following ? 'Pausar' : 'Seguir'}</button></div></header>
+    <header><div><h2>Registros de implementación</h2><p>Historial depurado por Azure CLI. Las credenciales no se conservan.</p></div><div class="section-actions"><button class="button" type="button" disabled={!filteredLogs.length} onclick={downloadLogs}><Icon name="download" size={17} /> Descargar</button><button class="button primary" type="button" onclick={() => following = !following}><Icon name={following ? 'pause' : 'play'} size={17} /> {following ? 'Pausar vista' : 'Seguir vista'}</button></div></header>
     <div class="log-filter"><Icon name="search" size={17} /><input aria-label="Filtrar registros" placeholder="Buscar en registros…" bind:value={logFilter} /><span>{filteredLogs.length} líneas</span></div>
     <div class="logs" aria-live={following ? 'polite' : 'off'}>
       {#each filteredLogs as entry}
@@ -30,7 +56,7 @@
   </section>
 {:else if tab === 'Métricas'}
   <section class="observability-card">
-    <header><div><h2>Métricas</h2><p>Granularidad de los datos proporcionada por el proveedor.</p></div><label>Período <select bind:value={range}><option>1 hora</option><option>6 horas</option><option>24 horas</option><option>7 días</option></select></label></header>
+    <header><div><h2>Métricas</h2><p>Granularidad de los datos proporcionada por el proveedor.</p></div><label>Período <select bind:value={range} onchange={reloadMetrics}><option>1 hora</option><option>6 horas</option><option>24 horas</option><option>7 días</option></select></label></header>
     <div class="metrics-grid">
       {#each [{ key: 'cpu' as const, title: 'CPU', color: '#0066e8' }, { key: 'memory' as const, title: 'Memoria', color: '#12a79d' }] as chart}
         {@const points = $appState.metrics[chart.key]?.points ?? []}
@@ -47,7 +73,7 @@
   </section>
 {:else if tab === 'Costos'}
   <section class="observability-card">
-    <header><div><h2>Costos</h2><p>Importes estimados con fecha de actualización visible.</p></div><div class="section-actions"><label>Período <select><option>Mes actual</option><option>Últimos 30 días</option></select></label><button class="button" type="button" onclick={() => dispatch({ type: 'set-message', message: 'Se consultarán los presupuestos disponibles según tus permisos.' })}><Icon name="filter" size={17} /> Presupuestos</button></div></header>
+    <header><div><h2>Costos</h2><p>Importes estimados con fecha de actualización visible.</p></div><div class="section-actions"><span class="muted-caption">Consulta mensual de Cost Management</span></div></header>
     {#if $appState.costs?.permissionDenied}
       <div class="permission-warning"><Icon name="warning" size={24} /><div><h3>No tienes permiso de costos</h3><p>Solicita el rol de lector de Cost Management a un administrador. Los datos desconocidos no se muestran como cero.</p></div></div>
     {:else if $appState.costs}
@@ -95,6 +121,10 @@
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  .muted-caption {
+    color: var(--muted);
+    font-size: 13px;
   }
   label {
     display: flex;

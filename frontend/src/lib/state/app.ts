@@ -9,13 +9,14 @@ import type {
   LogEntry,
   MetricSeries,
   Operation,
+  PublicationProfile,
   ResourceContext,
   ResourceFamily
 } from '#lib/client/types';
 
 export type MainTab = 'Resumen' | 'Archivos' | 'Configuración' | 'Publicaciones' | 'Registros' | 'Métricas' | 'Costos';
 export type PanelTab = 'Transferencias' | 'Salida' | 'Terminal' | 'Operaciones';
-export type DialogName = 'search' | 'publish' | 'progress' | 'create' | 'preferences' | 'notifications' | 'confirm' | 'error' | null;
+export type DialogName = 'search' | 'publish' | 'progress' | 'create' | 'preferences' | 'notifications' | 'error' | null;
 export type Theme = 'system' | 'light' | 'dark';
 
 export interface Transfer {
@@ -51,6 +52,7 @@ export interface AppState {
   search: string;
   operations: Operation[];
   activeOperationId: string | null;
+  publicationProfile: PublicationProfile | null;
   localFiles: FileEntry[];
   remoteFiles: FileEntry[];
   selectedLocal: string[];
@@ -69,7 +71,7 @@ export interface AppState {
 }
 
 const initialEnvironment: Environment = {
-  mode: 'demo',
+  mode: 'wails',
   state: 'ready',
   message: 'Preparando el entorno…'
 };
@@ -91,6 +93,7 @@ export const initialState: AppState = {
   search: '',
   operations: [],
   activeOperationId: null,
+  publicationProfile: null,
   localFiles: [],
   remoteFiles: [],
   selectedLocal: [],
@@ -114,6 +117,8 @@ export type AppAction =
   | { type: 'select-tab'; tab: MainTab }
   | { type: 'select-panel'; tab: PanelTab }
   | { type: 'toggle-favorite'; id: string }
+  | { type: 'set-favorites'; ids: string[] }
+  | { type: 'set-recent'; ids: string[] }
   | { type: 'toggle-family'; family: ResourceFamily }
   | { type: 'toggle-explorer' }
   | { type: 'toggle-panel' }
@@ -127,6 +132,7 @@ export type AppAction =
   | { type: 'add-operation'; operation: Operation }
   | { type: 'replace-operation'; operation: Operation }
   | { type: 'set-active-operation'; id: string }
+  | { type: 'set-publication-profile'; profile: PublicationProfile | null }
   | { type: 'set-logs'; logs: LogEntry[] }
   | { type: 'set-metric'; metric: 'cpu' | 'memory' | 'requests' | 'errors'; series: MetricSeries }
   | { type: 'set-costs'; costs: CostSummary }
@@ -171,6 +177,10 @@ export function reduceApp(state: AppState, action: AppAction): AppState {
           ? state.favorites.filter((id) => id !== action.id)
           : [...state.favorites, action.id]
       };
+    case 'set-favorites':
+      return { ...state, favorites: action.ids.filter((id) => state.resources.some((item) => item.id === id)) };
+    case 'set-recent':
+      return { ...state, recent: action.ids.filter((id) => state.resources.some((item) => item.id === id)) };
     case 'toggle-family':
       return {
         ...state,
@@ -213,6 +223,8 @@ export function reduceApp(state: AppState, action: AppAction): AppState {
       };
     case 'set-active-operation':
       return { ...state, activeOperationId: action.id };
+    case 'set-publication-profile':
+      return { ...state, publicationProfile: action.profile };
     case 'set-logs':
       return { ...state, logs: action.logs };
     case 'set-metric':

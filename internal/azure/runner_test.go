@@ -70,8 +70,12 @@ func TestRunnerCancelaContexto(t *testing.T) {
 	r.Timeout = time.Second
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := r.Ejecutar(ctx, []string{"version"}); err == nil {
+	_, err := r.Ejecutar(ctx, []string{"version"})
+	if err == nil {
 		t.Fatal("la cancelación no se propagó")
+	}
+	if problema := models.ComoProblema(err); problema.Codigo != "operacion_cancelada" {
+		t.Fatalf("la cancelación fue reclasificada como %q", problema.Codigo)
 	}
 }
 

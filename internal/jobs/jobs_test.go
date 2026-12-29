@@ -33,6 +33,27 @@ func (a *adaptadorFalso) Ejecutar(ctx context.Context, _ models.OperacionRequest
 	return ctx.Err()
 }
 
+type adaptadorExitoTrasCancelar struct {
+	inicio chan struct{}
+}
+
+func (a *adaptadorExitoTrasCancelar) Familia() string                 { return "falso" }
+func (a *adaptadorExitoTrasCancelar) Capacidades() []models.Capacidad { return nil }
+func (a *adaptadorExitoTrasCancelar) Listar(context.Context, models.ContextoAzure, models.PaginaRequest) (models.Pagina[models.Recurso], error) {
+	return models.Pagina[models.Recurso]{}, nil
+}
+func (a *adaptadorExitoTrasCancelar) Preparar(models.OperacionRequest) (models.Impacto, []string, error) {
+	return models.Impacto{Descripcion: "Prueba"}, []string{"version"}, nil
+}
+func (a *adaptadorExitoTrasCancelar) Ejecutar(ctx context.Context, _ models.OperacionRequest) error {
+	select {
+	case a.inicio <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return nil
+}
+
 func TestIniciarExigeConfirmacionExplicitaYUnSoloUso(t *testing.T) {
 	fake := &adaptadorFalso{inicio: make(chan struct{}, 1)}
 	motor := Nuevo(map[string]azure.Adaptador{"falso": fake}, nil)
@@ -93,5 +114,41 @@ func TestCancelarMarcaIncierreLocalAntesDeCompletar(t *testing.T) {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestCancelarNoSeSobrescribePorUnExitoPosterior(t *testing.T) {
+	fake := &adaptadorExitoTrasCancelar{inicio: make(chan struct{}, 1)}
+	motor := Nuevo(map[string]azure.Adaptador{"falso": fake}, nil)
+	plan, err := motor.Preparar(models.OperacionRequest{
+		Accion: "crear", Familia: "falso", Contexto: models.ContextoAzure{SuscripcionID: "sub"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trabajo, err := motor.Iniciar(context.Background(), models.IniciarOperacionRequest{
+		PlanID: plan.ID, TokenConfirmacion: plan.TokenConfirmacion, Confirmado: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-fake.inicio
+	_, err = motor.Cancelar(trabajo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		final, _ := motor.Snapshot(trabajo.ID)
+		if final.Estado != models.TrabajoEjecutando && final.Estado != models.TrabajoCancelacionPedida {
+			if final.Estado != models.TrabajoEstadoIncierto {
+				t.Fatalf("la cancelación fue sobrescrita: %s", final.Estado)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("la cancelación no llegó a un estado final")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

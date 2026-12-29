@@ -3,7 +3,10 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { appState, dispatch, type MainTab } from '#lib/state/app';
-  import type { ResourceFamily } from '#lib/client/types';
+  import type { OpenAzClient, ResourceFamily } from '#lib/client/types';
+  import { resourceContext } from '#lib/state/app';
+
+  export let client: OpenAzClient;
 
   const iconByFamily: Record<ResourceFamily, string> = {
     'App Services': 'globe',
@@ -27,21 +30,79 @@
     'Redes',
     'Key Vault'
   ];
+
+  let filter: 'all' | 'favorites' | 'recent' = 'all';
+
+  async function refreshResources(): Promise<void> {
+    try {
+      const resources = await client.listResources();
+      dispatch({ type: 'environment-loaded', environment: $appState.environment, resources });
+      const selected = resources.find((resource) => resource.id === $appState.selectedResourceId) ?? resources[0];
+      if (selected) {
+        const [favorites, recent] = await Promise.all([
+          client.listFavorites(resourceContext(selected)),
+          client.listRecent(resourceContext(selected))
+        ]);
+        dispatch({ type: 'set-favorites', ids: favorites });
+        dispatch({ type: 'set-recent', ids: recent });
+      }
+    } catch (error) {
+      dispatch({
+        type: 'set-error',
+        error: {
+          code: 'INVENTARIO_NO_ACTUALIZADO',
+          message: 'No se pudo actualizar el inventario.',
+          detail: error instanceof Error ? error.message : String(error)
+        }
+      });
+    }
+  }
+
+  async function selectResource(id: string): Promise<void> {
+    const resource = $appState.resources.find((item) => item.id === id);
+    if (!resource) return;
+    dispatch({ type: 'select-resource', id });
+    try {
+      await client.registerRecent(resourceContext(resource));
+      dispatch({ type: 'set-recent', ids: [id, ...$appState.recent.filter((item) => item !== id)].slice(0, 50) });
+    } catch (error) {
+      dispatch({ type: 'set-message', message: `No se pudo guardar el recurso reciente: ${error instanceof Error ? error.message : String(error)}` });
+    }
+  }
+
+  async function toggleFavorite(id: string): Promise<void> {
+    const resource = $appState.resources.find((item) => item.id === id);
+    if (!resource) return;
+    const active = !$appState.favorites.includes(id);
+    try {
+      await client.toggleFavorite(resourceContext(resource), active);
+      dispatch({ type: 'toggle-favorite', id });
+    } catch (error) {
+      dispatch({
+        type: 'set-error',
+        error: {
+          code: 'FAVORITO_NO_GUARDADO',
+          message: 'No se pudo actualizar el favorito local.',
+          detail: error instanceof Error ? error.message : String(error)
+        }
+      });
+    }
+  }
 </script>
 
 <aside class="explorer" aria-label="Explorador de Azure">
   <div class="explorer-title">
     <h2>Explorador</h2>
     <div>
-      <button class="icon-button" type="button" aria-label="Actualizar recursos" onclick={() => dispatch({ type: 'open-dialog', dialog: 'notifications' })}><Icon name="refresh" size={19} /></button>
+      <button class="icon-button" type="button" aria-label="Actualizar recursos" onclick={refreshResources}><Icon name="refresh" size={19} /></button>
       <button class="icon-button" type="button" aria-label="Crear recurso" onclick={() => dispatch({ type: 'open-dialog', dialog: 'create' })}><Icon name="plus" size={20} /></button>
     </div>
   </div>
   <nav class="explorer-nav" aria-label="Navegación principal">
-    <button class="quick-link" class:active={$appState.mainTab === 'Resumen'} type="button" onclick={() => dispatch({ type: 'select-tab', tab: 'Resumen' })}>
+    <button class="quick-link" class:active={filter === 'favorites'} type="button" onclick={() => filter = filter === 'favorites' ? 'all' : 'favorites'}>
       <Icon name="star" size={20} /> <span>Favoritos</span><small>{$appState.favorites.length}</small>
     </button>
-    <button class="quick-link" type="button" onclick={() => dispatch({ type: 'open-dialog', dialog: 'notifications' })}>
+    <button class="quick-link" class:active={filter === 'recent'} type="button" onclick={() => filter = filter === 'recent' ? 'all' : 'recent'}>
       <Icon name="clock" size={20} /> <span>Recientes</span><small>{$appState.recent.length}</small>
     </button>
     <div class="tree">
@@ -60,7 +121,7 @@
         </div>
       {/each}
       {#each families.filter(Boolean) as family}
-        {@const resources = $appState.resources.filter((resource) => resource.family === family)}
+        {@const resources = $appState.resources.filter((resource) => resource.family === family && (filter === 'all' || filter === 'favorites' && $appState.favorites.includes(resource.id) || filter === 'recent' && $appState.recent.includes(resource.id)))}
         <section class="tree-family">
           <button class="family-row" type="button" aria-expanded={$appState.expandedFamilies.includes(family)} onclick={() => dispatch({ type: 'toggle-family', family })}>
             <Icon name={$appState.expandedFamilies.includes(family) ? 'chevron-down' : 'chevron-right'} size={17} />
@@ -76,7 +137,7 @@
                     class="resource-row"
                     type="button"
                     aria-current={$appState.selectedResourceId === resource.id ? 'page' : undefined}
-                    onclick={() => dispatch({ type: 'select-resource', id: resource.id })}
+                    onclick={() => selectResource(resource.id)}
                   >
                     <span class="status-dot" class:stopped={resource.state === 'stopped'}></span>
                     <span>{resource.name}</span>
@@ -86,7 +147,7 @@
                     class="favorite-button"
                     type="button"
                     aria-label={`${$appState.favorites.includes(resource.id) ? 'Quitar' : 'Añadir'} ${resource.name} a favoritos`}
-                    onclick={() => dispatch({ type: 'toggle-favorite', id: resource.id })}
+                    onclick={() => toggleFavorite(resource.id)}
                   >
                     <Icon name="star" size={15} />
                   </button>

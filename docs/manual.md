@@ -11,7 +11,7 @@
 4. Elija cuenta, directorio y suscripción. Una sesión vencida conserva el estado
    de los formularios sin sus secretos y ofrece reautenticación.
 5. Si no existen suscripciones o permisos, la pantalla indica la causa real.
-   No se cargan recursos de demostración en una sesión real.
+   No se cargan recursos de reserva.
 
 ## Crear un recurso
 
@@ -44,42 +44,43 @@
 
 ## Trabajar con archivos
 
-El explorador mantiene paneles local y remoto independientes. Puede navegar,
-seleccionar varios elementos, subir, descargar, crear carpetas, editar texto o
-sincronizar. Antes de sobrescribir, compare ruta, tamaño, fecha y, si es
-necesario, contenido.
+El explorador mantiene paneles local y remoto independientes. Después de
+elegir una raíz local, puede navegar y descargar o subir archivos compatibles
+con Kudu. La carga remota exige confirmación y una versión base si el destino
+ya existe. Una operación no se marca completa sin la respuesta HTTP final.
 
-Las transferencias conservan una cola con reintento por elemento. La
-sincronización no borra por defecto. Si Kudu o el almacenamiento son
-inaccesibles, solo se desactivan las operaciones que dependen de ellos.
+Las transferencias muestran bytes y porcentajes reales cuando Kudu informa el
+tamaño. Si Kudu o el destino son inaccesibles, OpenAz conserva el error. La
+sincronización, renombrado remoto y conflictos avanzados no están disponibles
+todavía.
 
 ## Archivos de configuración
 
 Los valores permanecen ocultos. Agregar, editar, copiar, importar un `.env` o
 eliminar una clave presenta primero las diferencias. Puede marcar una variable
-por ranura y exportar con secretos omitidos. No hay ejecución del contenido de
-un archivo `.env`.
+por ranura y exportar con secretos omitidos. Los valores se envían mediante un
+archivo privado temporal y no aparecen en los argumentos de Azure CLI. No se
+ejecuta el contenido de un archivo `.env`.
 
 ## Registros y métricas
 
-**Registros** muestra el origen, la fecha UTC y el detalle técnico copiable.
+**Registros** muestra el historial de despliegues real del servicio, la fecha
+UTC y el detalle técnico copiable.
 **Métricas** exige período, unidad y granularidad; no sustituye un dato ausente
 por cero. **Costos** distingue moneda, fecha de actualización, falta de permisos,
-series vacías, previsión, presupuesto y alerta.
+series vacías. Presupuestos y previsiones complejas siguen como limitación.
 
 ## Recuperación
 
-Después de una publicación puede abrir el sitio, revisar registros, reintentar
-la comprobación o restaurar una versión válida. La restauración solo aparece
-cuando hay un paquete, una ranura o una revisión recuperable y siempre solicita
-confirmación.
+Después de una publicación puede abrir el sitio, revisar registros y consultar
+de nuevo el estado. La restauración automática no se muestra: requiere una
+versión o ranura válida que el proveedor pueda identificar.
 
 ## Perfiles
 
-Un perfil guarda proyecto, destino e instrucciones no secretas. Puede
-duplicarlo o eliminarlo desde el menú de **Publicar**. Al reutilizarlo, la
-suscripción, la ranura y los permisos se vuelven a validar; ninguna
-confirmación de riesgo se hereda.
+Un perfil guarda proyecto, destino e instrucciones no secretas en SQLite. Puede
+eliminarlo desde **Publicar**. Al reutilizarlo, la suscripción, la ranura y los
+permisos se vuelven a validar; ninguna confirmación de riesgo se hereda.
 
 ## Preferencias
 

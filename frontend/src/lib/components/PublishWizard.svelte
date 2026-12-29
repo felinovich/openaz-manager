@@ -8,36 +8,96 @@
 
   export let client: OpenAzClient;
   let step = 1;
-  let projectPath = client.mode === 'demo' ? '~/Proyectos/amaalquilar-api' : '';
-  let technology = 'Go';
-  let buildCommand = client.mode === 'demo' ? 'go build ./cmd/api' : '';
-  let profile = 'API Producción';
-  let verify = true;
-  let verificationPath = '/salud';
+  let projectPath = $appState.publicationProfile?.proyecto ?? '';
+  let technology = $appState.publicationProfile?.tecnologia ?? 'Go';
+  const buildCommand = '';
+  let profile = $appState.publicationProfile?.nombre ?? 'API Producción';
+  let verify = $appState.publicationProfile?.verificarSalud ?? true;
+  let verificationPath = $appState.publicationProfile?.rutaSalud ?? '/salud';
+  let slot = $appState.publicationProfile?.slot ?? '';
   let reviewed = false;
+  let productionPhrase = '';
   let busy = false;
   const steps = ['Proyecto', 'Destino', 'Compilación', 'Revisión'];
+  const savedProfile = $appState.publicationProfile;
+  $: savedDestination = savedProfile
+    ? $appState.resources.find((resource) => resource.id === savedProfile.contexto.recursoId) ?? null
+    : null;
+  $: destination = savedProfile ? savedDestination : $selectedResource;
+  $: destinationUnavailable = Boolean(savedProfile && !savedDestination);
+  $: reinforced = destination?.environment === 'Producción' || destination?.environment === 'Sin especificar';
+  $: expectedPhrase = `PUBLICAR ${destination?.name ?? ''}`;
 
   function next(): void {
+    if (step === 1 && !projectPath.trim()) {
+      dispatch({ type: 'set-message', message: 'Selecciona una carpeta de proyecto antes de continuar.' });
+      return;
+    }
     step = Math.min(4, step + 1);
   }
 
+  async function selectFolder(): Promise<void> {
+    try {
+      const selected = await client.selectProjectDirectory();
+      if (selected) projectPath = selected;
+    } catch (error) {
+      dispatch({
+        type: 'set-error',
+        error: {
+          code: 'CARPETA_PROYECTO',
+          message: 'No se pudo abrir el selector de carpetas.',
+          detail: error instanceof Error ? error.message : String(error)
+        }
+      });
+    }
+  }
+
   async function publish(): Promise<void> {
-    if (!$selectedResource || !reviewed || busy) return;
+    if (!destination || !reviewed || busy) return;
     busy = true;
     try {
       const request: PublicationRequest = {
-        context: resourceContext($selectedResource),
+        context: resourceContext(destination),
         profile,
+        profileId: savedProfile?.id,
         projectPath,
         language: technology,
-        target: $selectedResource.name,
+        target: destination.name,
         buildCommand,
         verify,
-        verificationPath
+        verificationPath,
+        family: destination.family === 'Functions' ? 'functions' : 'appservice',
+        slot,
+        productionPhrase
       };
       const operation = await client.startPublication(request);
       dispatch({ type: 'add-operation', operation });
+      if (profile.trim() && $appState.environment.account && $appState.environment.tenant) {
+        try {
+          await client.savePublicationProfile({
+            id: savedProfile?.id ?? crypto.randomUUID(),
+            nombre: profile.trim(),
+            proyecto: projectPath,
+            tecnologia: technology,
+            contexto: {
+              cuentaId: $appState.environment.account,
+              tenantId: $appState.environment.tenant,
+              suscripcionId: request.context.subscriptionId,
+              grupo: request.context.resourceGroup,
+              recursoId: request.context.resourceId,
+              entorno: request.context.environment
+            },
+            familia: request.family ?? 'appservice',
+            slot: slot || undefined,
+            entorno: request.context.environment,
+            verificarSalud: verify,
+            rutaSalud: verificationPath,
+            actualizadoUtc: new Date().toISOString()
+          });
+        } catch (error) {
+          dispatch({ type: 'set-message', message: `La publicación inició, pero el perfil no se guardó: ${error instanceof Error ? error.message : String(error)}` });
+        }
+      }
       dispatch({ type: 'open-dialog', dialog: 'progress' });
     } catch (error) {
       dispatch({
@@ -54,28 +114,31 @@
   }
 </script>
 
-<Modal title="Publicar proyecto" eyebrow={$selectedResource?.name} wide onclose={() => dispatch({ type: 'close-dialog' })}>
+<Modal title="Publicar proyecto" eyebrow={destination?.name ?? 'Destino del perfil no disponible'} wide onclose={() => dispatch({ type: 'close-dialog' })}>
   <div class="steps" aria-label={`Paso ${step} de 4`}>
     {#each steps as item, index}
       <div class:active={index + 1 === step} class:done={index + 1 < step} class="step"><span>{#if index + 1 < step}<Icon name="check" size={18} />{:else}{index + 1}{/if}</span><strong>{item}</strong></div>
     {/each}
   </div>
   <div class="wizard-body">
+    {#if destinationUnavailable}
+      <div class="warning-note"><Icon name="warning" size={18} /> El recurso guardado en este perfil no está disponible en la sesión actual. No se usará el recurso seleccionado.</div>
+    {/if}
     {#if step === 1}
-      <section><h3>Proyecto local</h3><p>La carpeta se inspecciona sin ejecutar código. No se incluirán credenciales, `.env`, `.git` ni resultados anteriores.</p><div class="folder-select"><Icon name="folder" size={25} /><label>Carpeta o paquete<input data-autofocus bind:value={projectPath} /></label><button class="button" type="button" onclick={() => dispatch({ type: 'set-message', message: 'En la instalación, este botón solicitará una carpeta mediante Wails.' })}>Elegir…</button></div><div class="form-grid"><label>Tecnología<select bind:value={technology}><option>Go</option><option>.NET</option><option>Node.js</option><option>SvelteKit estático</option><option>Python</option><option>Java</option><option>Docker</option></select></label><label>Subproyecto<select><option>cmd/api</option><option>Raíz del repositorio</option></select></label></div><div class="detected"><Icon name="check" size={18} /><span>Detectado `go.mod`; salida prevista: paquete ZIP de Linux amd64.</span></div></section>
+      <section><h3>Proyecto local</h3><p>La carpeta se inspecciona sin ejecutar código. No se incluirán credenciales, `.env`, `.git` ni resultados anteriores.</p><div class="folder-select"><Icon name="folder" size={25} /><label>Carpeta o paquete<input data-autofocus readonly value={projectPath} /></label><button class="button" type="button" onclick={selectFolder}>Elegir…</button></div><div class="form-grid"><label>Tecnología<select bind:value={technology}><option>Go</option><option>.NET</option><option>Node.js</option><option>Python</option><option>PHP</option><option>Java/Maven</option><option>Java/Gradle</option><option>Flutter</option><option>HTML estático</option><option>Docker</option></select></label><label>Salida<select><option>Detectada por OpenAz Manager</option></select></label></div><div class="detected"><Icon name="info" size={18} /><span>Los manifiestos se validarán en Go antes de mostrar o ejecutar la estrategia.</span></div></section>
     {:else if step === 2}
-      <section><h3>Destino y entorno</h3><p>La identidad, suscripción, ranura y compatibilidad se vuelven a validar al iniciar.</p><div class="form-grid"><label>Cuenta<input disabled value={$appState.environment.account ?? ''} /></label><label>Suscripción<input disabled value={$appState.environment.subscription ?? ''} /></label><label>Grupo<input disabled value={$selectedResource?.resourceGroup ?? ''} /></label><label>Servicio<select><option>{$selectedResource?.name ?? ''}</option></select></label><label>Ranura<select><option>Producción · principal</option><option>pruebas</option></select></label><label>Entorno<select><option>Producción</option><option>Pruebas</option></select></label></div><div class="warning-note"><Icon name="warning" size={18} /> El destino es Producción. Esta acción sustituirá la versión activa.</div></section>
+      <section><h3>Destino y entorno</h3><p>La identidad, suscripción, ranura y compatibilidad se vuelven a validar al iniciar.</p><div class="form-grid"><label>Cuenta<input disabled value={destination?.account ?? ''} /></label><label>Suscripción<input disabled value={destination?.subscription ?? ''} /></label><label>Grupo<input disabled value={destination?.resourceGroup ?? ''} /></label><label>Servicio<input disabled value={destination?.name ?? ''} /></label><label>Ranura<input bind:value={slot} placeholder="Vacío para la principal" readonly={Boolean(savedProfile)} /></label><label>Entorno<input disabled value={destination?.environment ?? 'Sin especificar'} /></label></div><div class="warning-note"><Icon name="warning" size={18} /> Revisa el destino completo. La publicación sustituirá contenido en la ranura indicada.</div></section>
     {:else if step === 3}
-      <section><h3>Compilación</h3><p>Revisa los argumentos; se entregarán como un contrato tipado, no como una consola del navegador.</p><label>Orden de compilación<input bind:value={buildCommand} /></label><div class="form-grid"><label>Plataforma<select><option>Linux</option></select></label><label>Arquitectura<select><option>amd64</option><option>arm64</option></select></label><label>Directorio de trabajo<input value={projectPath} /></label><label>Salida<input value="frontend/build y bin/api" /></label></div><div class="manifest"><div><span>Manifiesto previsto</span><strong>24 MB</strong></div><code>bin/api<br />web/static/**<br />config/compat.json</code><small>Excluido: .git, .env*, node_modules, credenciales, *.log</small></div></section>
+      <section><h3>Compilación</h3><p>Go deriva una compilación segura de los manifiestos. La interfaz no construye ni ejecuta texto libre.</p><label>Estrategia revisable<input readonly value="Derivada del manifiesto y del servicio de destino" /></label><div class="form-grid"><label>Plataforma<select><option>Linux</option></select></label><label>Arquitectura<select><option>amd64</option></select></label><label>Directorio de trabajo<input readonly value={projectPath} /></label><label>Salida<input readonly value="Carpeta privada de publicación" /></label></div><div class="manifest"><div><span>Manifesto</span><strong>Se calcula al preparar</strong></div><code>Los archivos se leen tras compilar y verificar la salida.</code><small>Excluido: .git, .env*, node_modules, credenciales, *.log</small></div></section>
     {:else}
-      <section><h3>Resumen de publicación</h3><div class="review-cards"><article><span class="card-icon"><Icon name="folder" size={27} /></span><h4>Proyecto local</h4><strong>{technology} · {projectPath}</strong><p>Linux / amd64</p></article><article><span class="card-icon"><Icon name="globe" size={27} /></span><h4>Destino en Azure</h4><strong>{$selectedResource?.name}</strong><a href={$selectedResource?.url} target="_blank" rel="noreferrer">{$selectedResource?.url ?? 'URL no disponible'}</a><p>{$appState.environment.subscription} · {$selectedResource?.resourceGroup}</p></article></div><label>Verificación <select bind:value={verificationPath}><option>/salud</option><option>/health</option><option>/</option></select></label><div class="review-options"><label><input type="checkbox" bind:checked={verify} /> Verificar {verificationPath} después de publicar</label><label><input type="checkbox" bind:checked={reviewed} /> He revisado origen, destino, contexto y reemplazo de Producción.</label><label class="profile-field">Guardar como perfil<input bind:value={profile} /></label></div><div class="warning-note"><Icon name="warning" size={20} /> Vas a reemplazar la versión activa en producción. La operación no es reversible sin una versión válida anterior.</div></section>
+      <section><h3>Resumen de publicación</h3><div class="review-cards"><article><span class="card-icon"><Icon name="folder" size={27} /></span><h4>Proyecto local</h4><strong>{technology} · {projectPath}</strong><p>Linux / amd64</p></article><article><span class="card-icon"><Icon name="globe" size={27} /></span><h4>Destino en Azure</h4><strong>{destination?.name}</strong><a href={destination?.url} target="_blank" rel="noreferrer">{destination?.url ?? 'URL no disponible'}</a><p>{destination?.subscription} · {destination?.resourceGroup}</p></article></div><label>Verificación <select bind:value={verificationPath}><option>/salud</option><option>/health</option><option>/</option></select></label><div class="review-options"><label><input type="checkbox" bind:checked={verify} /> Verificar {verificationPath} después de publicar</label><label><input type="checkbox" bind:checked={reviewed} /> He revisado origen, destino, contexto y reemplazo del servicio.</label>{#if reinforced}<label class="profile-field">Confirmación reforzada<input bind:value={productionPhrase} placeholder={expectedPhrase} /></label>{/if}<label class="profile-field">Guardar como perfil<input bind:value={profile} /></label></div><div class="warning-note"><Icon name="warning" size={20} /> La publicación sustituirá contenido en el destino del perfil o del recurso seleccionado. No se asume que exista una versión anterior recuperable.</div></section>
     {/if}
   </div>
   <div slot="footer">
     <button class="button" type="button" disabled={step === 1} onclick={() => step -= 1}><Icon name="arrow-right" size={17} /> Atrás</button>
     <span class="footer-spacer"></span>
     <button class="button" type="button" onclick={() => dispatch({ type: 'close-dialog' })}>Cancelar</button>
-    {#if step < 4}<button class="button primary" type="button" onclick={next}>Siguiente <Icon name="arrow-right" size={17} /></button>{:else}<button class="button primary" type="button" disabled={!reviewed || busy} onclick={publish}><Icon name="upload" size={17} /> {busy ? 'Preparando…' : 'Publicar ahora'}</button>{/if}
+    {#if step < 4}<button class="button primary" type="button" disabled={destinationUnavailable} onclick={next}>Siguiente <Icon name="arrow-right" size={17} /></button>{:else}<button class="button primary" type="button" disabled={!destination || !reviewed || busy || (reinforced && productionPhrase !== expectedPhrase)} onclick={publish}><Icon name="upload" size={17} /> {busy ? 'Preparando…' : 'Publicar ahora'}</button>{/if}
   </div>
 </Modal>
 

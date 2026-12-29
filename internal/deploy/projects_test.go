@@ -5,10 +5,12 @@ package deploy
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +77,32 @@ func TestInspeccionarYEmpaquetarSinEjecutarProyecto(t *testing.T) {
 	}
 }
 
+func TestPrepararBuildCopiaProyectoAUnaRaizPrivada(t *testing.T) {
+	_, raiz := proyectoPrueba(t)
+	paqueteJSON := `{"scripts":{"build":"mkdir -p dist && echo prueba > dist/index.html"}}`
+	if err := os.WriteFile(filepath.Join(raiz, "package.json"), []byte(paqueteJSON), 0600); err != nil {
+		t.Fatal(err)
+	}
+	privado := filepath.Join(filepath.Dir(raiz), "privado")
+	plan, err := PrepararBuild(raiz, "Node.js", privado)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(filepath.Clean(privado), plan.Salida)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		t.Fatalf("la salida no está aislada: %q", plan.Salida)
+	}
+	for _, paso := range plan.Pasos {
+		rel, err := filepath.Rel(raiz, paso.Directorio)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			t.Fatalf("el build puede escribir en la fuente del usuario: %q", paso.Directorio)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(raiz, "dist")); !os.IsNotExist(err) {
+		t.Fatal("la preparación creó artefactos dentro del proyecto")
+	}
+}
+
 func TestVerificarSaludUsaOrigenLocalYDetecta503(t *testing.T) {
 	servidor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/salud" {
@@ -100,6 +128,17 @@ func TestVerificarSaludBloqueaRedireccionDeOrigen(t *testing.T) {
 	_, err := verificador.Verificar(context.Background(), "http://127.0.0.1:1", "https://otro.example.invalid/salud", "")
 	if err == nil {
 		t.Fatal("se admitió una URL absoluta y externa")
+	}
+}
+
+func TestVerificarSaludPropagaCancelacion(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	verificador := NuevoVerificador(nil)
+	verificador.PermitirHTTP = true
+	_, err := verificador.Verificar(ctx, "http://127.0.0.1:1", "/", "")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("la cancelación no se conservó: %v", err)
 	}
 }
 

@@ -5,7 +5,6 @@
   "type": "module",
   "imports": {
     "#lib/client": "./src/lib/client/index.ts",
-    "#lib/client/demo": "./src/lib/client/demo.ts",
     "#lib/client/types": "./src/lib/client/types.ts",
     "#lib/state/app": "./src/lib/state/app.ts",
     "#lib/state/preferences": "./src/lib/state/preferences.ts",

@@ -9,7 +9,6 @@ import type {
   LogEntry,
   MetricSeries,
   MetricsRequest,
-  OpenAzClient,
   Operation,
   OperationRequest,
   PublicationRequest,
@@ -172,7 +171,7 @@ export const demoResources: AzureResource[] = [
 
 const cloneFiles = (entries: FileEntry[]): FileEntry[] => entries.map((entry) => ({ ...entry }));
 
-export class DemoClient implements OpenAzClient {
+export class DemoClient {
   readonly mode = 'demo' as const;
   private readonly operations = new Map<string, Operation>();
 
@@ -185,8 +184,8 @@ export class DemoClient implements OpenAzClient {
       subscription,
       subscriptionId,
       azVersion: 'demostración local',
-      message: 'Modo de demostración. No se conectará ni modificará Azure.'
-    };
+      message: 'Modo de demostración exclusivo para pruebas. No se conectará ni modificará Azure.'
+    } as unknown as Environment;
   }
 
   async login(_useDeviceCode: boolean): Promise<Environment> {

@@ -7,7 +7,6 @@ import (
 	"embed"
 	"io/fs"
 	"log"
-	"os"
 
 	"github.com/felinovich/openaz-manager/internal/app"
 	"github.com/wailsapp/wails/v2"
@@ -36,8 +35,7 @@ func main() {
 	if err != nil {
 		log.Printf("No se pudo abrir el almacén local: %v", err)
 	}
-	demo := os.Getenv("OPENAZ_DEMO") == "1"
-	aplicacion := &App{nucleo: app.New(app.Opciones{Store: almacen, Demo: demo})}
+	aplicacion := &App{nucleo: app.New(app.Opciones{Store: almacen})}
 
 	err = wails.Run(&options.App{
 		Title:            "OpenAz Manager",

@@ -34,11 +34,12 @@ type TextoArchivo struct {
 }
 
 type TransferenciaRequest struct {
-	Direccion   string        `json:"direccion"`
-	Origen      string        `json:"origen"`
-	Destino     string        `json:"destino"`
-	Contexto    ContextoAzure `json:"contexto"`
-	Colision    string        `json:"colision,omitempty"`
-	Confirmado  bool          `json:"confirmado"`
-	VersionBase string        `json:"versionBase,omitempty"`
+	Direccion         string        `json:"direccion"`
+	Origen            string        `json:"origen"`
+	Destino           string        `json:"destino"`
+	Contexto          ContextoAzure `json:"contexto"`
+	Colision          string        `json:"colision,omitempty"`
+	Confirmado        bool          `json:"confirmado"`
+	VersionBase       string        `json:"versionBase,omitempty"`
+	FraseConfirmacion string        `json:"fraseConfirmacion,omitempty"`
 }

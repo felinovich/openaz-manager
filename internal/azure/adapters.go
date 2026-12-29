@@ -4,6 +4,7 @@ package azure
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -17,6 +18,11 @@ type Adaptador interface {
 	Preparar(models.OperacionRequest) (models.Impacto, []string, error)
 	Listar(context.Context, models.ContextoAzure, models.PaginaRequest) (models.Pagina[models.Recurso], error)
 	Ejecutar(context.Context, models.OperacionRequest) error
+}
+
+type AdaptadorConSalida interface {
+	Adaptador
+	EjecutarConSalida(context.Context, models.OperacionRequest, func(string, bool)) error
 }
 
 type AdaptadorCLI struct {
@@ -46,28 +52,201 @@ func (a *AdaptadorCLI) Preparar(req models.OperacionRequest) (models.Impacto, []
 			false,
 		)
 	}
-	args := construirArgs(base, req)
+	args, err := construirArgs(base, req)
+	if err != nil {
+		return models.Impacto{}, nil, err
+	}
 	impacto := impactoPredeterminado(req)
 	return impacto, args, nil
 }
 
 func (a *AdaptadorCLI) Ejecutar(ctx context.Context, req models.OperacionRequest) error {
+	return a.EjecutarConSalida(ctx, req, nil)
+}
+
+func (a *AdaptadorCLI) EjecutarConSalida(
+	ctx context.Context,
+	req models.OperacionRequest,
+	callback func(string, bool),
+) error {
+	if err := a.verificarSesion(ctx, req.Contexto); err != nil {
+		return err
+	}
 	_, args, err := a.Preparar(req)
 	if err != nil {
 		return err
 	}
-	_, err = a.Runner.Ejecutar(ctx, args)
+	_, err = a.Runner.EjecutarStream(ctx, args, callback)
+	if err != nil {
+		return err
+	}
+	return a.verificar(ctx, req)
+}
+
+func (a *AdaptadorCLI) verificarSesion(ctx context.Context, contexto models.ContextoAzure) error {
+	var sesion struct {
+		ID       string `json:"id"`
+		TenantID string `json:"tenantId"`
+		User     struct {
+			Name string `json:"name"`
+		} `json:"user"`
+	}
+	if err := a.Runner.JSON(ctx, []string{
+		"account", "show", "--subscription", contexto.SuscripcionID,
+		"--output", "json", "--only-show-errors",
+	}, &sesion); err != nil {
+		return err
+	}
+	if sesion.ID != "" && !strings.EqualFold(sesion.ID, contexto.SuscripcionID) {
+		return models.NuevoError(
+			"contexto_cambiado",
+			"La suscripción activa ya no coincide con la preparada. Vuelve a revisar la operación.",
+			nil,
+			false,
+		)
+	}
+	if contexto.TenantID != "" && !strings.EqualFold(sesion.TenantID, contexto.TenantID) {
+		return models.NuevoError(
+			"directorio_cambiado",
+			"El directorio de la sesión no coincide con el destino preparado.",
+			nil,
+			false,
+		)
+	}
+	if contexto.CuentaID != "" && sesion.User.Name != "" && !strings.EqualFold(sesion.User.Name, contexto.CuentaID) {
+		return models.NuevoError(
+			"cuenta_cambiada",
+			"La cuenta de Azure CLI cambió después de revisar la operación.",
+			nil,
+			false,
+		)
+	}
+	return nil
+}
+
+func (a *AdaptadorCLI) verificar(ctx context.Context, req models.OperacionRequest) error {
+	accionesSinDestino := map[string]bool{"tag": true, "update": true}
+	if req.Accion == "delete" {
+		return a.verificarEliminacion(ctx, req)
+	}
+	if req.Contexto.RecursoID == "" && !accionesSinDestino[req.Accion] {
+		return models.NuevoError(
+			"verificacion_incompleta",
+			"Azure aceptó la orden, pero no hay un identificador de recurso para comprobar el resultado.",
+			nil,
+			true,
+		)
+	}
+	if req.Accion == "scale" {
+		plan := req.Nombre
+		if req.Parametros["plan-name"] != "" {
+			plan = req.Parametros["plan-name"]
+		}
+		_, err := a.Runner.Ejecutar(ctx, []string{
+			"appservice", "plan", "show",
+			"--subscription", req.Contexto.SuscripcionID,
+			"--resource-group", req.Contexto.Grupo,
+			"--name", plan,
+			"--output", "json", "--only-show-errors",
+		})
+		return err
+	}
+	if req.Familia == "appservice" || req.Familia == "functions" {
+		comando := "webapp"
+		if req.Familia == "functions" {
+			comando = "functionapp"
+		}
+		args := []string{
+			comando, "show",
+			"--subscription", req.Contexto.SuscripcionID,
+			"--resource-group", req.Contexto.Grupo,
+			"--name", req.Nombre,
+			"--output", "json", "--only-show-errors",
+		}
+		if req.Slot != "" {
+			args = append(args, "--slot", req.Slot)
+		}
+		res, err := a.Runner.Ejecutar(ctx, args)
+		if err != nil {
+			return err
+		}
+		if req.Accion == "start" || req.Accion == "stop" {
+			var sitio struct {
+				State string `json:"state"`
+			}
+			if err := json.Unmarshal(res.Stdout, &sitio); err != nil {
+				return models.NuevoError("verificacion_invalida", "No fue posible interpretar el estado final de la aplicación.", err, true)
+			}
+			esperado := "running"
+			if req.Accion == "stop" {
+				esperado = "stopped"
+			}
+			if !strings.EqualFold(sitio.State, esperado) {
+				return models.NuevoError(
+					"estado_no_confirmado",
+					"Azure aceptó la orden, pero el estado solicitado aún no está confirmado.",
+					fmt.Errorf("estado actual %q, esperado %q", sitio.State, esperado),
+					true,
+				)
+			}
+		}
+		return nil
+	}
+	_, err := a.Runner.Ejecutar(ctx, []string{
+		"resource", "show", "--ids", req.Contexto.RecursoID,
+		"--subscription", req.Contexto.SuscripcionID,
+		"--output", "json", "--only-show-errors",
+	})
 	return err
 }
 
-func construirArgs(base []string, req models.OperacionRequest) []string {
+func (a *AdaptadorCLI) verificarEliminacion(ctx context.Context, req models.OperacionRequest) error {
+	args := []string{
+		"resource", "list", "--subscription", req.Contexto.SuscripcionID,
+		"--resource-group", req.Contexto.Grupo, "--name", req.Nombre,
+		"--output", "json", "--only-show-errors",
+	}
+	if req.Familia == "grupos" {
+		args = []string{
+			"group", "list", "--subscription", req.Contexto.SuscripcionID,
+			"--output", "json", "--only-show-errors",
+		}
+	}
+	res, err := a.Runner.Ejecutar(ctx, args)
+	if err != nil {
+		return err
+	}
+	var recursos []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(res.Stdout, &recursos); err != nil {
+		return models.NuevoError("verificacion_invalida", "No se pudo comprobar que el recurso se eliminó.", err, true)
+	}
+	for _, recurso := range recursos {
+		if strings.EqualFold(recurso.Name, req.Nombre) {
+			return models.NuevoError(
+				"eliminacion_no_confirmada",
+				"Azure aceptó la orden, pero el destino aún aparece en el inventario.",
+				nil,
+				true,
+			)
+		}
+	}
+	return nil
+}
+
+func construirArgs(base []string, req models.OperacionRequest) ([]string, error) {
 	args := append([]string(nil), base...)
 	args = append(args, "--subscription", req.Contexto.SuscripcionID)
 	if req.Contexto.Grupo != "" {
 		args = append(args, "--resource-group", req.Contexto.Grupo)
 	}
-	if req.Nombre != "" && !tieneNombre(args) {
-		args = append(args, "--name", req.Nombre)
+	nombre := req.Nombre
+	if req.Accion == "scale" && strings.TrimSpace(req.Parametros["plan-name"]) != "" {
+		nombre = strings.TrimSpace(req.Parametros["plan-name"])
+	}
+	if nombre != "" && !tieneNombre(args) {
+		args = append(args, "--name", nombre)
 	}
 	if req.Slot != "" {
 		args = append(args, "--slot", req.Slot)
@@ -79,13 +258,70 @@ func construirArgs(base []string, req models.OperacionRequest) []string {
 	sort.Strings(claves)
 	for _, clave := range claves {
 		claveLimpia := strings.TrimSpace(clave)
-		if claveLimpia == "" || strings.HasPrefix(claveLimpia, "-") {
+		permitidos := parametrosPermitidos(req.Familia, req.Accion)
+		claveCanonica := strings.ToLower(claveLimpia)
+		if claveCanonica != clave {
+			claveCanonica = strings.TrimSpace(strings.ToLower(clave))
+		}
+		if _, ok := permitidos[claveCanonica]; !ok {
+			return nil, models.NuevoError(
+				"parametro_no_admitido",
+				fmt.Sprintf("El parámetro %q no está admitido para esta acción.", claveCanonica),
+				nil,
+				false,
+			)
+		}
+		valor := strings.TrimSpace(req.Parametros[clave])
+		if valor == "" || strings.ContainsAny(valor, "\r\n\x00") || strings.HasPrefix(valor, "-") {
+			return nil, models.NuevoError(
+				"parametro_invalido",
+				"Uno de los valores seleccionados para la operación no es válido.",
+				nil,
+				false,
+			)
+		}
+		if claveCanonica == "plan-name" {
 			continue
 		}
-		args = append(args, "--"+claveLimpia, req.Parametros[clave])
+		args = append(args, "--"+claveCanonica, valor)
 	}
 	args = append(args, "--output", "json", "--only-show-errors")
-	return args
+	return args, nil
+}
+
+func parametrosPermitidos(familia, accion string) map[string]bool {
+	permitidos := map[string][]string{
+		"grupos:create":                 {"location"},
+		"grupos:tag":                    {"set", "tags"},
+		"appservice:create":             {"location", "plan", "runtime"},
+		"appservice:deploy":             {"src-path", "type"},
+		"appservice:scale":              {"plan-name", "sku", "number-of-workers"},
+		"appservice:slot-swap":          {"target-slot", "action"},
+		"appservice:slot-create":        {"configuration-source"},
+		"appservice:hostname-add":       {"hostname"},
+		"appservice:hostname-delete":    {"hostname"},
+		"appservice:restriction-add":    {"rule-name", "priority", "action", "ip-address", "subnet"},
+		"appservice:restriction-remove": {"rule-name", "action", "ip-address", "subnet"},
+		"functions:create":              {"location", "storage-account", "consumption-plan-location", "runtime", "os-type"},
+		"functions:deploy":              {"src"},
+		"containerapps:create":          {"location", "environment", "image"},
+		"containerapps:update":          {"image", "cpu", "memory", "min-replicas", "max-replicas"},
+		"storage:create":                {"location", "sku", "kind"},
+		"storage:update":                {"sku", "kind"},
+		"vm:create":                     {"location", "image", "size"},
+		"network:create":                {"location", "address-prefix", "subnet-name", "subnet-prefix"},
+		"network:update":                {"address-prefixes"},
+		"keyvault:create":               {"location", "sku", "enable-rbac-authorization"},
+		"databases:create":              {"location", "sku-name", "tier", "version", "admin-user"},
+		"databases:create-postgres":     {"location", "sku-name", "tier", "version", "admin-user"},
+		"databases:create-mysql":        {"location", "sku-name", "tier", "version", "admin-user"},
+		"databases:create-sql":          {"location", "admin-user"},
+	}
+	resultado := map[string]bool{}
+	for _, valor := range permitidos[familia+":"+accion] {
+		resultado[valor] = true
+	}
+	return resultado
 }
 
 func tieneNombre(args []string) bool {
@@ -111,6 +347,14 @@ func impactoPredeterminado(req models.OperacionRequest) models.Impacto {
 		requiere = req.Nombre
 		descripcion = "Eliminar el grupo y los recursos que contiene."
 		advertencias = append(advertencias, "Elimina también todos los recursos del grupo.")
+	}
+	if strings.TrimSpace(req.ExigirNombre) != "" {
+		requiere = strings.TrimSpace(req.ExigirNombre)
+	}
+	if strings.TrimSpace(req.Contexto.Entorno) == "" ||
+		strings.EqualFold(strings.TrimSpace(req.Contexto.Entorno), "sin especificar") {
+		produccion = true
+		requiere = strings.TrimSpace(req.ExigirNombre)
 	}
 	return models.Impacto{
 		Descripcion:      descripcion,
@@ -145,7 +389,17 @@ func NuevosAdaptadores(r *Runner) map[string]Adaptador {
 			"create": {"webapp", "create"}, "start": {"webapp", "start"},
 			"stop": {"webapp", "stop"}, "restart": {"webapp", "restart"},
 			"deploy": {"webapp", "deploy"}, "delete": {"webapp", "delete"},
-		}, "crear", "iniciar", "detener", "reiniciar", "publicar", "eliminar"),
+			"slot-create":        {"webapp", "deployment", "slot", "create"},
+			"slot-delete":        {"webapp", "deployment", "slot", "delete"},
+			"slot-swap":          {"webapp", "deployment", "slot", "swap"},
+			"hostname-add":       {"webapp", "config", "hostname", "add"},
+			"hostname-delete":    {"webapp", "config", "hostname", "delete"},
+			"restriction-add":    {"webapp", "config", "access-restriction", "add"},
+			"restriction-remove": {"webapp", "config", "access-restriction", "remove"},
+			"scale":              {"appservice", "plan", "update"},
+		}, "crear", "iniciar", "detener", "reiniciar", "publicar", "eliminar",
+			"crear ranura", "eliminar ranura", "intercambiar ranuras", "administrar dominios",
+			"administrar restricciones", "escalar"),
 		"functions": nuevoAdaptador(r, "functions", map[string][]string{
 			"create": {"functionapp", "create"}, "start": {"functionapp", "start"},
 			"stop": {"functionapp", "stop"}, "restart": {"functionapp", "restart"},
@@ -172,6 +426,7 @@ func NuevosAdaptadores(r *Runner) map[string]Adaptador {
 			"delete": {"keyvault", "delete", "--yes"},
 		}, "crear", "actualizar", "eliminar"),
 		"databases": nuevoAdaptador(r, "databases", map[string][]string{
+			"create":          {"postgres", "flexible-server", "create"},
 			"create-postgres": {"postgres", "flexible-server", "create"},
 			"create-mysql":    {"mysql", "flexible-server", "create"},
 			"create-sql":      {"sql", "server", "create"}, "delete-postgres": {"postgres", "flexible-server", "delete", "--yes"},

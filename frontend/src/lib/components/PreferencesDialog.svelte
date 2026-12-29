@@ -4,7 +4,6 @@
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
   import { appState, dispatch, type Theme } from '#lib/state/app';
-  import { savePreferences } from '#lib/state/preferences';
   import type { OpenAzClient } from '#lib/client/types';
 
   export let client: OpenAzClient;
@@ -14,14 +13,29 @@
     dispatch({ type: 'set-theme', theme });
   }
 
-  function save(): void {
-    savePreferences({
-      theme: $appState.theme,
-      compactMode: $appState.compactMode,
-      notificationsEnabled: $appState.notificationsEnabled
-    });
-    dispatch({ type: 'set-message', message: 'Preferencias guardadas localmente en este equipo.' });
-    dispatch({ type: 'close-dialog' });
+  async function save(): Promise<void> {
+    try {
+      await client.setPreference('ui.preferences.v1', JSON.stringify({
+        theme: $appState.theme,
+        compactMode: $appState.compactMode,
+        notificationsEnabled: $appState.notificationsEnabled,
+        autoScroll: $appState.autoScroll,
+        explorerOpen: $appState.explorerOpen,
+        panelOpen: $appState.panelOpen,
+        mainTab: $appState.mainTab
+      }));
+      dispatch({ type: 'set-message', message: 'Preferencias guardadas en SQLite en este equipo.' });
+      dispatch({ type: 'close-dialog' });
+    } catch (error) {
+      dispatch({
+        type: 'set-error',
+        error: {
+          code: 'PREFERENCIAS_NO_GUARDADAS',
+          message: 'No se pudieron guardar las preferencias locales.',
+          detail: error instanceof Error ? error.message : String(error)
+        }
+      });
+    }
   }
 
   async function logout(): Promise<void> {
@@ -61,7 +75,7 @@
     <label class="preference-row"><span><strong>Notificaciones locales</strong><small>Avísame de operaciones completadas o fallidas.</small></span><input type="checkbox" checked={$appState.notificationsEnabled} onchange={(event) => dispatch({ type: 'set-notifications', enabled: event.currentTarget.checked })} /></label>
     <label class="preference-row"><span><strong>Desplazamiento automático de registros</strong><small>Sigue la última línea mientras llegan eventos.</small></span><input type="checkbox" checked={$appState.autoScroll} onchange={(event) => dispatch({ type: 'set-autoscroll', enabled: event.currentTarget.checked })} /></label>
   </div>
-  <div class="account-section"><span class="avatar">FB</span><div><strong>{$appState.environment.account ?? 'Sin cuenta conectada'}</strong><p>{$appState.environment.tenant ?? 'Identidad proporcionada por Azure CLI'}</p></div>{#if $appState.environment.account && $appState.environment.mode !== 'demo'}<button class="button" type="button" disabled={loggingOut} onclick={logout}>{loggingOut ? 'Cerrando…' : 'Cerrar sesión'}</button>{/if}</div>
+  <div class="account-section"><span class="avatar">FB</span><div><strong>{$appState.environment.account ?? 'Sin cuenta conectada'}</strong><p>{$appState.environment.tenant ?? 'Identidad proporcionada por Azure CLI'}</p></div>{#if $appState.environment.account}<button class="button" type="button" disabled={loggingOut} onclick={logout}>{loggingOut ? 'Cerrando…' : 'Cerrar sesión'}</button>{/if}</div>
   <div slot="footer"><button class="button" type="button" onclick={() => dispatch({ type: 'close-dialog' })}>Cancelar</button><button class="button primary" type="button" onclick={save}>Guardar preferencias</button></div>
 </Modal>
 

@@ -22,9 +22,6 @@
   </button>
 
   <div class="top-actions">
-    {#if $appState.environment.mode === 'demo'}
-      <span class="demo-badge" title="Los datos y operaciones son locales de demostración">Demo local</span>
-    {/if}
     <button class="icon-button" type="button" aria-label="Notificaciones" onclick={() => openDialog('notifications')}>
       <Icon name="bell" size={22} />
       {#if $appState.notificationsEnabled}<span class="notification-dot"></span>{/if}
@@ -127,15 +124,6 @@
     font-weight: 800;
     cursor: pointer;
   }
-  .demo-badge {
-    padding: 4px 9px;
-    border: 1px solid #e5b637;
-    border-radius: 999px;
-    background: #fff8d8;
-    color: #7a4400;
-    font-size: 12px;
-    font-weight: 750;
-  }
   @media (max-width: 1100px) {
     .top-bar {
       grid-template-columns: 280px minmax(260px, 1fr) auto;
@@ -152,9 +140,6 @@
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
-    }
-    .demo-badge {
-      display: none;
     }
   }
 </style>

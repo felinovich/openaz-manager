@@ -5,9 +5,10 @@ Azure, creado por **Felmabit**. Usa Go y Wails 2 para la lógica privilegiada,
 SvelteKit con salida estática para la interfaz y SQLite para estado privado.
 Azure CLI (`az`) es el motor local de las integraciones con Azure.
 
-La aplicación instalada no necesita Node.js ni un servidor web. Los datos de
-demostración están aislados, rotulados y nunca se presentan como una suscripción
-real.
+La aplicación instalada no necesita Node.js ni un servidor web. La distribución
+no contiene modo demostración: sin Azure CLI, sesión o permisos muestra el
+diagnóstico y un estado vacío real. Los dobles sintéticos se limitan a las pruebas
+automatizadas.
 
 ## Contenido
 
@@ -24,19 +25,20 @@ real.
 
 ## Abrir el programa
 
-La interfaz puede comprobarse sin cuenta Azure:
+La aplicación puede arrancar sin cuenta Azure:
 
 ```sh
 npm --prefix frontend ci
-npm --prefix frontend run dev
-```
-
-El navegador de desarrollo habilita explícitamente el modo **Demostración
-local**. Para ejecutar la aplicación de escritorio:
-
-```sh
 npm --prefix frontend run build
 go run .
+```
+
+El navegador de Vite sin Wails muestra un diagnóstico y rechaza las operaciones;
+no sustituye la falta de backend con recursos ficticios. Para compilar el
+paquete de escritorio:
+
+```sh
+GOTOOLCHAIN=go1.27.5 ~/go/bin/wails build
 ```
 
 Para abrir un binario ya compilado:
@@ -66,7 +68,9 @@ La ubicación real de los artefactos se registra en `VERIFICACION.md`.
 4. Revise el destino y el impacto antes de confirmar una acción. Eliminar un
    grupo exige escribir su nombre exacto.
 5. Use **Publicar** para detectar el proyecto, preparar el destino, revisar el
-   paquete y confirmar explícitamente.
+   paquete y confirmar explícitamente. OpenAz ejecuta una estrategia derivada
+   de los manifiestos, crea el ZIP en su directorio privado, consulta Azure
+   después de desplegar y puede comprobar una ruta HTTPS.
 
 Las sesiones se comparten con Azure CLI. Cerrar sesión afecta otras aplicaciones
 que usen esa CLI local y la aplicación lo advierte antes de la acción.
@@ -98,8 +102,8 @@ sin confirmación.
 Instale las extensiones recomendadas de Go y Svelte. Antes del primer uso,
 ejecute **Tareas: Ejecutar tarea > OpenAz: instalar dependencias**.
 
-- Pulse `F5` y seleccione **OpenAz: depurar en modo demo** para ejecutar sin
-  conectarse ni modificar Azure.
+- Pulse `F5` y seleccione **OpenAz: depurar diagnóstico sin cuenta** para
+  comprobar los estados reales cuando no haya una sesión utilizable.
 - Seleccione **OpenAz: depurar con Azure CLI local** para usar la sesión local
   de Azure CLI. Las operaciones que pueden modificar Azure conservan la
   confirmación explícita de la aplicación.
@@ -114,16 +118,18 @@ no se editan manualmente.
 
 - El navegador solo recibe métodos tipados y operaciones de alcance limitado.
 - No existe una consola del sistema ni ejecución arbitraria desde la interfaz.
-- Azure CLI se invoca con `os/exec` y argumentos separados; no hay interpolación
+- Azure CLI se invoca con `os/exec`, argumentos separados, semáforo de
+  concurrencia y cancelación; no hay interpolación
   en `cmd`, PowerShell o un shell.
 - Las escrituras requieren una confirmación emitida por el usuario. Las pruebas
   sustituyen `az` por un ejecutable local y bloquean el acceso real.
 - SQLite guarda metadatos, no tokens, claves, SAS, cadenas de conexión ni valores
   privados.
-- Las rutas locales y remotas se validan dentro de una raíz autorizada.
+- Las rutas locales pertenecen a una raíz elegida mediante el diálogo nativo;
+  las rutas Kudu se validan y se envían con ETag cuando hay una versión base.
 - La vista previa no ejecuta HTML ni contenido remoto.
-- Enlaces externos y una terminal SSH opcional se abren únicamente mediante
-  adaptadores del sistema verificado.
+- Los enlaces externos se abren con `rel="noreferrer"` y el único visor web es
+  el del escritorio; no se ejecuta HTML remoto.
 
 ## Estado y datos locales
 
@@ -139,7 +145,8 @@ CLI para recuperar una cuenta; use el flujo de cierre o inicio de sesión.
 
 ## Pruebas
 
-Las pruebas automáticas usan dobles locales y datos sintéticos. Nunca deben
+Las pruebas automáticas usan dobles locales y datos sintéticos confinados a
+archivos de prueba. Nunca deben
 generar cargos ni modificar Azure. Los casos de aceptación y sus limitaciones
 están documentados en `VERIFICACION.md`; una prueba simulada no acredita
 conectividad, permisos ni funcionamiento de un servicio real.
@@ -151,6 +158,25 @@ publica versiones ni despliega infraestructura. Los binarios locales se
 encuentran en `build/bin/`. La firma de código, notarización y publicación de
 paquetes no están automatizadas y quedan como trabajo previo a una entrega
 pública.
+
+## Limitaciones actuales
+
+- No se ejecutó una operación contra Azure durante el desarrollo. Los
+  adaptadores están cubiertos con CLI locales falsos y servidores HTTP de
+  prueba; la autorización, redes privadas, cuota, compilación remota y
+  disponibilidad real deben validarse en la cuenta del usuario.
+- Kudu admite listado, lectura/descarga y subida con ETag, pero la renombración
+  remota, sincronización bidireccional, Blob Storage, Azure Files y revisión de
+  conflictos avanzados siguen fuera de esta versión.
+- La publicación admite estrategias ZIP para Go, .NET, Node.js, Java/Gradle,
+  Flutter, Python/PHP con compilación remota y HTML. Docker requiere publicar
+  una imagen y no se ejecuta mediante la ruta ZIP.
+- Los adaptadores CRUD de otros servicios exponen las familias disponibles en
+  Azure CLI, pero restauraciones, presupuestos, alertas, inventarios completos
+  de discos/NSG/subredes y registro de aplicación en vivo requieren una
+  validación de proveedor adicional.
+- Kudu puede estar desactivado, bloqueado por red privada o requerir permisos
+  adicionales; OpenAz informa ese error real y no ofrece datos de sustitución.
 
 ## Licencia
 

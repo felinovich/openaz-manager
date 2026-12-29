@@ -41,3 +41,20 @@ SQLite en el directorio privado de configuración del usuario con migraciones tr
 ## Documentación de consulta
 
 [Wails 2](https://v2.wails.io/docs/gettingstarted/installation/) · [SvelteKit estático](https://svelte.dev/docs/kit/single-page-apps) · [Azure CLI](https://learn.microsoft.com/cli/azure/) · [Implementación en App Service](https://learn.microsoft.com/azure/app-service/deploy-zip) · [Kudu](https://learn.microsoft.com/azure/app-service/resources-kudu) · [VFS](https://github.com/projectkudu/kudu/wiki/REST-API) · [Cost Management](https://learn.microsoft.com/rest/api/cost-management/)
+
+## Estado real de los adaptadores
+
+- `internal/azure/runner.go` centraliza detección de `az`, argumentos, JSON,
+  códigos de error, cancelación, streaming y concurrencia.
+- `internal/azure/kudu.go` resuelve el host SCM mediante App Service, obtiene un
+  token efímero de Azure CLI, bloquea redirecciones y valida ruta, HTTPS y ETag.
+- `internal/app/app.go` guarda la raíz local autorizada, prefiere operaciones
+  tipadas y ejecuta publicaciones mediante `internal/deploy/build.go` y
+  `internal/jobs`.
+- La configuración se lee con `az webapp config appsettings list`; la escritura
+  ARM usa un archivo privado temporal y no incluye el valor secreto en los
+  argumentos.
+- SQLite versión 1 persiste preferencias, favoritos, recientes, perfiles,
+  operaciones, eventos y transferencias. La reconciliación marca pendientes
+  como inciertos y no repite escrituras al reiniciar.
+- No existe proveedor de demostración ni variable de activación en producción.

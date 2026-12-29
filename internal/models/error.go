@@ -89,7 +89,9 @@ func Depurar(texto string) string {
 			strings.Contains(lower, "client_secret"),
 			strings.Contains(lower, "password="),
 			strings.Contains(lower, "accountkey="),
-			strings.Contains(lower, "sig="):
+			strings.Contains(lower, "sig="),
+			strings.Contains(lower, "authorization: bearer"),
+			strings.HasPrefix(lower, "bearer "):
 			lineas[i] = "[dato sensible omitido]"
 		}
 	}

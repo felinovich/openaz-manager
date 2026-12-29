@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
-import { DemoClient, demoResources } from './demo';
+import { DemoClient, demoResources } from './demo.test-fixture';
 import { resourceContext } from '#lib/state/app';
 
 describe('cliente de demostración', () => {
@@ -10,8 +10,8 @@ describe('cliente de demostración', () => {
 
     const environment = await client.detectEnvironment();
 
-    expect(client.mode).toBe('demo');
-    expect(environment.mode).toBe('demo');
+    expect(String(client.mode)).toBe('demo');
+    expect(String(environment.mode)).toBe('demo');
     expect(environment.message).toMatch(/no se conectará/i);
   });
 

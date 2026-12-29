@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-export type EnvironmentMode = 'demo' | 'wails';
+export type EnvironmentMode = 'wails';
 export type EnvironmentState = 'ready' | 'az-missing' | 'signed-out' | 'connected' | 'degraded';
 
 export interface Environment {
@@ -68,6 +68,21 @@ export interface FileListRequest {
   path: string;
 }
 
+export interface AppSetting {
+  name: string;
+  value: string;
+  secret: boolean;
+  slotSetting?: boolean;
+}
+
+export interface SettingsUpdate {
+  context: ResourceContext;
+  changes: Record<string, string>;
+  deleted?: string[];
+  slotSettings?: Record<string, boolean>;
+  productionPhrase?: string;
+}
+
 export type OperationKind = 'start' | 'stop' | 'restart' | 'refresh' | 'upload' | 'download' | 'delete' | 'publish' | 'create';
 export type OperationState = 'queued' | 'running' | 'completed' | 'failed' | 'cancel-requested';
 
@@ -87,6 +102,8 @@ export interface Operation {
   message: string;
   events: OperationEvent[];
   startedAt: string;
+  bytes?: number;
+  totalBytes?: number;
 }
 
 export interface OperationRequest {
@@ -98,12 +115,41 @@ export interface OperationRequest {
 export interface PublicationRequest {
   context: ResourceContext;
   profile: string;
+  profileId?: string;
   projectPath: string;
   language: string;
   target: string;
   buildCommand: string;
   verify: boolean;
   verificationPath: string;
+  family?: 'appservice' | 'functions';
+  slot?: string;
+  expectedResponse?: string;
+  productionPhrase?: string;
+}
+
+export interface PublicationProfile {
+  id: string;
+  nombre: string;
+  proyecto: string;
+  tecnologia: string;
+  contexto: {
+    cuentaId: string;
+    tenantId: string;
+    suscripcionId: string;
+    grupo?: string;
+    recursoId?: string;
+    entorno?: string;
+  };
+  familia: string;
+  slot?: string;
+  entorno?: string;
+  salida?: string;
+  exclusiones?: string[];
+  verificarSalud?: boolean;
+  rutaSalud?: string;
+  respuestaSaludEsperada?: string;
+  actualizadoUtc: string;
 }
 
 export interface LogEntry {
@@ -160,7 +206,20 @@ export interface OpenAzClient {
   runOperation(request: OperationRequest): Promise<Operation>;
   startPublication(request: PublicationRequest): Promise<Operation>;
   getOperation(id: string): Promise<Operation>;
+  cancelOperation(id: string): Promise<Operation>;
   listLogs(context: ResourceContext): Promise<LogEntry[]>;
   getMetrics(request: MetricsRequest): Promise<MetricSeries>;
   getCosts(context: ResourceContext): Promise<CostSummary>;
+  listAppSettings(context: ResourceContext): Promise<AppSetting[]>;
+  updateAppSettings(request: SettingsUpdate): Promise<AppSetting[]>;
+  selectProjectDirectory(): Promise<string>;
+  getPreference(key: string): Promise<string>;
+  setPreference(key: string, value: string): Promise<void>;
+  savePublicationProfile(profile: PublicationProfile): Promise<void>;
+  listPublicationProfiles(identity: string): Promise<PublicationProfile[]>;
+  deletePublicationProfile(id: string, identity: string): Promise<void>;
+  listFavorites(context: ResourceContext): Promise<string[]>;
+  listRecent(context: ResourceContext): Promise<string[]>;
+  toggleFavorite(context: ResourceContext, active: boolean): Promise<void>;
+  registerRecent(context: ResourceContext): Promise<void>;
 }

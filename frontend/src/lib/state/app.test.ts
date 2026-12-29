@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { describe, expect, it } from 'vitest';
-import { demoResources } from '#lib/client/demo';
+import { demoResources } from '../client/demo.test-fixture';
 import { initialState, reduceApp, resourceContext } from './app';
 
 describe('estado de OpenAz Manager', () => {
   it('selecciona solo recursos existentes y conserva recientes sin duplicados', () => {
     const loaded = reduceApp(initialState, {
       type: 'environment-loaded',
-      environment: { mode: 'demo', state: 'ready', message: 'Demo' },
+      environment: { mode: 'wails', state: 'ready', message: 'Prueba local' },
       resources: demoResources
     });
     const first = demoResources[0];
@@ -40,7 +40,7 @@ describe('estado de OpenAz Manager', () => {
     const state = reduceApp(
       reduceApp(initialState, {
         type: 'environment-loaded',
-        environment: { mode: 'demo', state: 'ready', message: 'Demo' },
+        environment: { mode: 'wails', state: 'ready', message: 'Prueba local' },
         resources: demoResources
       }),
       {

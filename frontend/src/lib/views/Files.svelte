@@ -7,7 +7,7 @@
 
   export let client: OpenAzClient;
 
-  let localPath = client.mode === 'demo' ? '~/Proyectos/amaalquilar-api/dist' : '';
+  let localPath = '';
   let remotePath = '/site/wwwroot';
 
   function toggle(side: 'local' | 'remote', name: string, multiple: boolean): void {
@@ -42,15 +42,29 @@
           payload: {
             sourcePath: direction === 'subida' ? `${localPath}/${file.name}` : `${remotePath}/${file.name}`,
             targetPath: direction === 'subida' ? `${remotePath}/${file.name}` : `${localPath}/${file.name}`,
-            size: file.size ?? 0
+            productionPhrase: ($selectedResource.environment === 'Producción' || $selectedResource.environment === 'Sin especificar')
+              ? window.prompt(`Confirma la transferencia en Producción. Escribe: TRANSFERIR ${$selectedResource.name}`) ?? ''
+              : ''
           }
         });
         dispatch({ type: 'add-operation', operation });
+        let estado = operation;
+        while (estado.state === 'queued' || estado.state === 'running') {
+          await new Promise((resolve) => window.setTimeout(resolve, 400));
+          estado = await client.getOperation(estado.id);
+          dispatch({
+            type: 'set-transfer',
+            id,
+            progress: estado.progress ?? 0,
+            state: 'en curso'
+          });
+        }
+        dispatch({ type: 'replace-operation', operation: estado });
         dispatch({
           type: 'set-transfer',
           id,
-          progress: operation.progress ?? (operation.state === 'completed' ? 100 : 5),
-          state: operation.state === 'completed' ? 'completado' : operation.state === 'failed' ? 'error' : 'en curso'
+          progress: estado.progress ?? 0,
+          state: estado.state === 'completed' ? 'completado' : 'error'
         });
       } catch (error) {
         dispatch({ type: 'set-transfer', id, progress: 0, state: 'error' });
@@ -72,6 +86,41 @@
     if (file.kind === 'folder') return 'folder';
     return 'file';
   }
+
+  async function chooseLocal(): Promise<void> {
+    try {
+      const selected = await client.selectProjectDirectory();
+      if (!selected || !$selectedResource) return;
+      localPath = selected;
+      const files = await client.listFiles({
+        context: resourceContext($selectedResource), side: 'local', path: selected
+      });
+      dispatch({ type: 'set-files', side: 'local', files });
+    } catch (error) {
+      showFileError('CARPETA_LOCAL', 'No se pudo abrir la carpeta local.', error);
+    }
+  }
+
+  async function refresh(side: 'local' | 'remote', path: string): Promise<void> {
+    if (!$selectedResource) return;
+    try {
+      const files = await client.listFiles({ context: resourceContext($selectedResource), side, path });
+      dispatch({ type: 'set-files', side, files });
+    } catch (error) {
+      showFileError(
+        side === 'remote' ? 'ARCHIVOS_REMOTOS' : 'ARCHIVOS_LOCALES',
+        `No se pudo consultar ${side === 'remote' ? 'Kudu' : 'la carpeta local'}.`,
+        error
+      );
+    }
+  }
+
+  function showFileError(code: string, message: string, error: unknown): void {
+    dispatch({
+      type: 'set-error',
+      error: { code, message, detail: error instanceof Error ? error.message : String(error) }
+    });
+  }
 </script>
 
 <div class="files-view">
@@ -79,12 +128,10 @@
     <div class="toolbar-main">
       <button class="button primary" type="button" onclick={() => transfer('subida')}><Icon name="arrow-right" size={18} /> Subir</button>
       <button class="button" type="button" onclick={() => transfer('descarga')}><Icon name="download" size={18} /> Descargar</button>
-      <button class="button" type="button" onclick={() => dispatch({ type: 'set-message', message: 'Ambos paneles se actualizarán mediante el cliente tipado.' })}><Icon name="sync" size={18} /> Sincronizar</button>
+      <button class="button" type="button" onclick={() => { void refresh('local', localPath); void refresh('remote', remotePath); }}><Icon name="sync" size={18} /> Actualizar ambos</button>
     </div>
     <div class="toolbar-main">
-      <button class="button" type="button" onclick={() => dispatch({ type: 'set-message', message: 'Nueva carpeta solicitada localmente. La confirmación remota se realizará en Go.' })}><Icon name="folder" size={18} /> Nueva carpeta</button>
-      <button class="icon-button" type="button" aria-label="Renombrar" onclick={() => dispatch({ type: 'set-message', message: 'Selecciona un elemento para editar su nombre.' })}><Icon name="edit" size={18} /></button>
-      <button class="icon-button danger" type="button" aria-label="Eliminar selección" onclick={() => dispatch({ type: 'open-dialog', dialog: 'confirm' })}><Icon name="trash" size={18} /></button>
+      <button class="button" type="button" onclick={chooseLocal}><Icon name="folder" size={18} /> Elegir carpeta local</button>
     </div>
   </div>
   <div class="file-panels">
@@ -92,11 +139,11 @@
       <section class="file-panel">
         <header>
           <h2><Icon name={panel.side === 'local' ? 'server' : 'cloud'} size={23} /> {panel.title}</h2>
-          <button class="icon-button" type="button" aria-label={`Actualizar ${panel.title}`} onclick={() => dispatch({ type: 'set-message', message: `${panel.title}: listado actualizado localmente.` })}><Icon name="refresh" size={18} /></button>
+          <button class="icon-button" type="button" aria-label={`Actualizar ${panel.title}`} onclick={() => refresh(panel.side as 'local' | 'remote', panel.path)}><Icon name="refresh" size={18} /></button>
         </header>
         <div class="path-row">
-          <button class="icon-button" type="button" aria-label="Subir nivel" onclick={() => panel.setPath(panel.path.split('/').slice(0, -1).join('/') || '/')}><Icon name="arrow-up" size={18} /></button>
-          <input aria-label={`Ruta de ${panel.title}`} value={panel.path} oninput={(event) => panel.setPath(event.currentTarget.value)} />
+          <button class="icon-button" type="button" aria-label="Subir nivel" onclick={() => { const previous = panel.path.split('/').slice(0, -1).join('/') || '/'; panel.setPath(previous); void refresh(panel.side as 'local' | 'remote', previous); }}><Icon name="arrow-up" size={18} /></button>
+          <input aria-label={`Ruta de ${panel.title}`} value={panel.path} oninput={(event) => panel.setPath(event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') void refresh(panel.side as 'local' | 'remote', panel.path); }} />
         </div>
         <div class="file-table" role="grid" aria-label={`Archivos de ${panel.title}`}>
           <div class="file-row file-head" role="row">
@@ -109,7 +156,15 @@
               type="button"
               role="row"
               onclick={(event) => toggle(panel.side as 'local' | 'remote', file.name, event.ctrlKey || event.metaKey)}
-              ondblclick={() => file.kind === 'folder' ? panel.setPath(`${panel.path}/${file.name}`.replaceAll('//', '/')) : dispatch({ type: 'set-message', message: `${file.name}: vista previa segura preparada.` })}
+              ondblclick={() => {
+                if (file.kind === 'folder') {
+                  const next = `${panel.path}/${file.name}`.replaceAll('//', '/');
+                  panel.setPath(next);
+                  void refresh(panel.side as 'local' | 'remote', next);
+                } else {
+                  dispatch({ type: 'set-message', message: `${file.name}: se añadió a la selección; la lectura remota requiere una operación de descarga.` });
+                }
+              }}
             >
               <span class="file-name" role="gridcell"><Icon name={fileIcon(file)} size={18} />{file.name}</span>
               <span role="gridcell">{file.kind === 'folder' ? '—' : formatSize(file.size ?? 0)}</span>

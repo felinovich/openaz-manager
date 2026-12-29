@@ -4,6 +4,7 @@ package deploy
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -53,6 +54,18 @@ func (v *VerificadorSalud) Verificar(ctx context.Context, origen, ruta, esperado
 	resp, err := v.Cliente.Do(req)
 	ahora := time.Now().UTC()
 	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return models.VerificacionSalud{}, ctx.Err()
+		}
+		if errors.Is(verCtx.Err(), context.Canceled) && ctx.Err() == nil {
+			p := models.NuevoError(
+				"salud_tiempo_agotado",
+				"La comprobación de salud agotó el tiempo disponible.",
+				verCtx.Err(),
+				true,
+			).Problema
+			return models.VerificacionSalud{Estado: "incierto", Problema: &p, VerificadaUTC: ahora}, nil
+		}
 		p := models.NuevoError("salud_acceso", "No se pudo acceder a la ruta de salud.", err, true).Problema
 		return models.VerificacionSalud{Estado: "incierto", Problema: &p, VerificadaUTC: ahora}, nil
 	}

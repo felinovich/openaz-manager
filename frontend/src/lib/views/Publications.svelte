@@ -1,35 +1,74 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 
 <script lang="ts">
+  import { onMount } from 'svelte';
   import Icon from '#lib/components/Icon.svelte';
   import StatusChip from '#lib/components/StatusChip.svelte';
   import { appState, dispatch } from '#lib/state/app';
+  import type { OpenAzClient, PublicationProfile } from '#lib/client/types';
 
-  const demoProfiles = [
-    { name: 'API Producción', project: '~/Proyectos/amaalquilar-api', target: 'amaalquilar-api', slot: 'principal', updated: 'Hoy, 10:58', tone: 'warning' as const },
-    { name: 'API Pruebas', project: '~/Proyectos/amaalquilar-api', target: 'amaalquilar-api', slot: 'pruebas', updated: 'Hace 2 días', tone: 'info' as const }
-  ];
-  $: profiles = $appState.environment.mode === 'demo' ? demoProfiles : [];
+  export let client: OpenAzClient;
+  let profiles: PublicationProfile[] = [];
+
+  function identity(): string {
+    return `${$appState.environment.account ?? ''}@${$appState.environment.tenant ?? ''}`;
+  }
+
+  async function load(): Promise<void> {
+    try {
+      profiles = await client.listPublicationProfiles(identity());
+    } catch (error) {
+      dispatch({
+        type: 'set-error',
+        error: {
+          code: 'PERFILES_NO_DISPONIBLES',
+          message: 'No se pudieron leer los perfiles locales.',
+          detail: error instanceof Error ? error.message : String(error)
+        }
+      });
+    }
+  }
+
+  async function remove(profile: PublicationProfile): Promise<void> {
+    if (!window.confirm(`Eliminar el perfil “${profile.nombre}”? No modifica Azure.`)) return;
+    try {
+      await client.deletePublicationProfile(profile.id, identity());
+      await load();
+    } catch (error) {
+      dispatch({
+        type: 'set-error',
+        error: {
+          code: 'PERFIL_NO_ELIMINADO',
+          message: 'No se pudo eliminar el perfil.',
+          detail: error instanceof Error ? error.message : String(error)
+        }
+      });
+    }
+  }
+
+  onMount(() => {
+    if ($appState.environment.account) void load();
+  });
 </script>
 
 <div class="publications-view">
   <section class="cards">
     <article class="hero-card">
       <div><span class="hero-icon"><Icon name="cloud" size={28} /></span><h2>Publicar con perfiles seguros</h2><p>Los perfiles guardan contexto, compilación y exclusiones sin credenciales. El destino se vuelve a validar antes de publicar.</p></div>
-      <button class="button primary" type="button" onclick={() => dispatch({ type: 'open-dialog', dialog: 'publish' })}><Icon name="upload" size={18} /> Nueva publicación</button>
+      <button class="button primary" type="button" onclick={() => { dispatch({ type: 'set-publication-profile', profile: null }); dispatch({ type: 'open-dialog', dialog: 'publish' }); }}><Icon name="upload" size={18} /> Nueva publicación</button>
     </article>
   </section>
   <section class="profile-card">
-    <header><div><h2>Perfiles de publicación</h2><p>Reutiliza una configuración y confirma siempre los cambios de riesgo.</p></div><button class="button" type="button" onclick={() => dispatch({ type: 'open-dialog', dialog: 'publish' })}><Icon name="plus" size={17} /> Crear perfil</button></header>
+    <header><div><h2>Perfiles de publicación</h2><p>Reutiliza una configuración y confirma siempre los cambios de riesgo.</p></div><button class="button" type="button" onclick={() => { dispatch({ type: 'set-publication-profile', profile: null }); dispatch({ type: 'open-dialog', dialog: 'publish' }); }}><Icon name="plus" size={17} /> Crear perfil</button></header>
     <div class="profile-list">
       {#each profiles as profile}
         <article class="profile-row">
           <span class="profile-icon"><Icon name="code" size={22} /></span>
-          <div class="profile-main"><h3>{profile.name}</h3><p>{profile.project}</p><small>Destino: {profile.target} · ranura {profile.slot}</small></div>
-          <StatusChip tone={profile.tone} text={profile.slot === 'principal' ? 'Producción' : 'Pruebas'} />
-          <span class="updated">{profile.updated}</span>
-          <button class="button" type="button" onclick={() => dispatch({ type: 'open-dialog', dialog: 'publish' })}><Icon name="upload" size={16} /> Usar</button>
-          <button class="icon-button" type="button" aria-label={`Editar ${profile.name}`} onclick={() => dispatch({ type: 'open-dialog', dialog: 'publish' })}><Icon name="edit" size={17} /></button>
+          <div class="profile-main"><h3>{profile.nombre}</h3><p>{profile.proyecto}</p><small>Destino: {profile.contexto.recursoId?.split('/').at(-1)} · ranura {profile.slot ?? 'principal'}</small></div>
+          <StatusChip tone={profile.entorno === 'Producción' ? 'warning' : 'info'} text={profile.entorno ?? 'Sin entorno'} />
+          <span class="updated">{profile.actualizadoUtc.slice(0, 16).replace('T', ' ')}</span>
+          <button class="button" type="button" onclick={() => { dispatch({ type: 'set-publication-profile', profile }); dispatch({ type: 'open-dialog', dialog: 'publish' }); }}><Icon name="upload" size={16} /> Usar</button>
+          <button class="icon-button danger" type="button" aria-label={`Eliminar ${profile.nombre}`} onclick={() => remove(profile)}><Icon name="trash" size={17} /></button>
         </article>
       {/each}
       {#if profiles.length === 0}

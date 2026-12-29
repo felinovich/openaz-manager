@@ -24,7 +24,7 @@
           <div><dt>Sistema operativo</dt><dd>{$selectedResource.runtime ?? 'No informado'}</dd></div>
           <div><dt>Plan</dt><dd>{$selectedResource.plan ?? 'No aplicable'}</dd></div>
           <div><dt>URL</dt><dd>{#if $selectedResource.url}<a href={$selectedResource.url} target="_blank" rel="noreferrer">{$selectedResource.url}<Icon name="external" size={15} /></a>{:else}No configurada{/if}</dd></div>
-          <div><dt>Etiquetas</dt><dd>{Object.entries($selectedResource.tags).map(([key, value]) => `${key}: ${value}`).join(' · ') || 'Sin etiquetas'}</dd></div>
+          <div><dt>Etiquetas</dt><dd>{Object.entries($selectedResource.tags ?? {}).map(([key, value]) => `${key}: ${value}`).join(' · ') || 'Sin etiquetas'}</dd></div>
         </dl>
       </div>
     </section>

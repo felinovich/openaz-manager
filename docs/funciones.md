@@ -54,3 +54,13 @@ El botón principal abre el asistente. Su menú permite elegir, editar, duplicar
 Progreso en cinco hitos, desde compilación hasta verificación. Marca lo omitido y lo pendiente. Usa bytes reales o progreso por hitos identificado como estimación. Si Azure no informa porcentaje, usa indicador indeterminado. Mostrar reloj, registro secuencial, pausa visual sin detener la operación, copia, descarga depurada y segundo plano. Cerrar la ventana de progreso no cancela el trabajo. Al salir de la aplicación con operaciones activas advertir del impacto.
 
 Verificar estado remoto y después consultar la ruta configurada con espera limitada. Distinguir publicación correcta, verificación omitida, fallo de despliegue, fallo de salud y estado incierto. Un error de salud no implica que siga activa la versión anterior. Ofrecer abrir sitio, inspeccionar registros, reintentar comprobación y restaurar solo si existe paquete, revisión o ranura válida, previa confirmación. Conservar historial y paquetes opcionales con límites de espacio y limpieza.
+
+## Cobertura vigente
+
+La versión actual conecta inventario, App Service, variables, Kudu para
+listado/transferencia, observabilidad, Cost Management y publicaciones
+ZIP con Azure CLI y adaptadores Go. Las operaciones que no tienen una ruta
+real completa (por ejemplo restauración automática, Azure Files, sincronización
+bidireccional y Docker) no presentan éxito simulado: devuelven un error o quedan
+excluidas del control. Consulte README.md y VERIFICACION.md para las limitaciones
+precisas por proveedor.

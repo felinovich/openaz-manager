@@ -4,6 +4,7 @@ package deploy
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -55,6 +56,10 @@ var detecciones = []Deteccion{
 
 // Inspeccionar no ejecuta código del proyecto. Solo lee nombres y metadatos.
 func Inspeccionar(raiz string) (models.InspeccionProyecto, error) {
+	return InspeccionarConContexto(context.Background(), raiz)
+}
+
+func InspeccionarConContexto(ctx context.Context, raiz string) (models.InspeccionProyecto, error) {
 	raizAbs, err := filepath.Abs(raiz)
 	if err != nil {
 		return models.InspeccionProyecto{}, err
@@ -75,6 +80,9 @@ func Inspeccionar(raiz string) (models.InspeccionProyecto, error) {
 	var bytesTotal int64
 	seen := map[string]bool{}
 	err = filepath.WalkDir(raizAbs, func(ruta string, d fs.DirEntry, err error) error {
+		if contextoErr := ctx.Err(); contextoErr != nil {
+			return contextoErr
+		}
 		if err != nil {
 			return err
 		}
@@ -147,6 +155,10 @@ func tiposUnicos(tecnologias []models.TecnologiaProyecto) []string {
 }
 
 func Empaquetar(req models.EmpaquetarRequest, progreso func(int64, int64, string)) (models.Paquete, error) {
+	return EmpaquetarConContexto(context.Background(), req, progreso)
+}
+
+func EmpaquetarConContexto(ctx context.Context, req models.EmpaquetarRequest, progreso func(int64, int64, string)) (models.Paquete, error) {
 	raiz, err := filepath.Abs(req.Raiz)
 	if err != nil {
 		return models.Paquete{}, err
@@ -193,6 +205,9 @@ func Empaquetar(req models.EmpaquetarRequest, progreso func(int64, int64, string
 	contador := 0
 	var total int64
 	err = filepath.WalkDir(raiz, func(actual string, entrada fs.DirEntry, err error) error {
+		if contextoErr := ctx.Err(); contextoErr != nil {
+			return contextoErr
+		}
 		if err != nil {
 			return err
 		}
@@ -238,7 +253,7 @@ func Empaquetar(req models.EmpaquetarRequest, progreso func(int64, int64, string
 		destino, err := zw.CreateHeader(header)
 		if err == nil {
 			var escritos int64
-			escritos, err = io.Copy(destino, f)
+			escritos, err = io.Copy(destino, &lectorConContexto{Contexto: ctx, Reader: f})
 			total += escritos
 		}
 		f.Close()
@@ -268,11 +283,27 @@ func Empaquetar(req models.EmpaquetarRequest, progreso func(int64, int64, string
 	if err := os.Rename(parcial, coincideRaiz); err != nil {
 		return models.Paquete{}, err
 	}
+	if contextoErr := ctx.Err(); contextoErr != nil {
+		_ = os.Remove(coincideRaiz)
+		return models.Paquete{}, contextoErr
+	}
 	limpiar = false
 	return models.Paquete{
 		Ruta: coincideRaiz, Bytes: info.Size(), Archivos: contador,
 		SHA256: hex.EncodeToString(hash.Sum(nil)), CreadoUTC: time.Now().UTC(),
 	}, nil
+}
+
+type lectorConContexto struct {
+	Contexto context.Context
+	io.Reader
+}
+
+func (l *lectorConContexto) Read(datos []byte) (int, error) {
+	if err := l.Contexto.Err(); err != nil {
+		return 0, err
+	}
+	return l.Reader.Read(datos)
 }
 
 func Excluido(rel string, patrones []string) bool {

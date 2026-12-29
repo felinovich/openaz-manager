@@ -70,7 +70,6 @@ type TrabajoSnapshot struct {
 	ActualizadoUTC time.Time     `json:"actualizadoUtc"`
 	Secuencia      uint64        `json:"secuencia"`
 	Cancelable     bool          `json:"cancelable"`
-	Demostracion   bool          `json:"demostracion"`
 }
 
 type EventoTrabajo struct {
