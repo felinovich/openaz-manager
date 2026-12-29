@@ -15,6 +15,7 @@ export interface Environment {
 }
 
 export type ResourceFamily =
+  | 'Grupos de recursos'
   | 'App Services'
   | 'Functions'
   | 'Container Apps'
@@ -32,6 +33,8 @@ export interface ResourceContext {
   subscriptionId: string;
   resourceGroup: string;
   resourceId: string;
+  resourceType: string;
+  resourceKind?: string;
   environment: 'Producción' | 'Desarrollo' | 'Pruebas' | 'Sin especificar';
 }
 
@@ -67,6 +70,8 @@ export interface ResourceInventory {
 export interface FileEntry {
   name: string;
   kind: 'folder' | 'file';
+  path: string;
+  etag?: string;
   size?: number;
   modified: string;
   icon?: string;
@@ -94,7 +99,7 @@ export interface SettingsUpdate {
 }
 
 export type OperationKind = 'start' | 'stop' | 'restart' | 'refresh' | 'upload' | 'download' | 'delete' | 'publish' | 'create';
-export type OperationState = 'queued' | 'running' | 'completed' | 'failed' | 'cancel-requested';
+export type OperationState = 'queued' | 'running' | 'completed' | 'failed' | 'cancel-requested' | 'unknown';
 
 export interface OperationEvent {
   time: string;
@@ -114,6 +119,13 @@ export interface Operation {
   startedAt: string;
   bytes?: number;
   totalBytes?: number;
+  resource?: AzureResource;
+  problem?: {
+    codigo: string;
+    mensaje: string;
+    detalle?: string;
+    reintento: boolean;
+  };
 }
 
 export interface OperationRequest {
@@ -136,8 +148,6 @@ export interface PublicationRequest {
   slot?: string;
   expectedResponse?: string;
   productionPhrase?: string;
-<<<<<<< HEAD
-=======
   buildFingerprint?: string;
   buildReviewed?: boolean;
 }
@@ -150,7 +160,6 @@ export interface BuildReview {
   huella: string;
   requiereScript: boolean;
   limitacionSandbox: string;
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 }
 
 export interface PublicationProfile {
@@ -220,11 +229,50 @@ export interface QueryResult {
   output: string;
 }
 
+export interface AzureAccount {
+  id: string;
+  nombre: string;
+  tenantId: string;
+  tenantNombre?: string;
+  predeterminada: boolean;
+  estado?: string;
+}
+
+export interface AzureSubscription {
+  id: string;
+  nombre: string;
+  tenantId: string;
+  cuentaId?: string;
+  estado?: string;
+  predeterminada: boolean;
+  entorno?: string;
+}
+
+export interface AzureOptions {
+  accounts: AzureAccount[];
+  subscriptions: AzureSubscription[];
+  selectedAccount?: string;
+  selectedTenant?: string;
+  selectedSubscriptionId?: string;
+}
+
+export interface Capability {
+  accion: string;
+  nombre: string;
+  escritura: boolean;
+  destructiva: boolean;
+  confirmacion?: string;
+  disponible: boolean;
+  razon?: string;
+}
+
 export interface OpenAzClient {
   readonly mode: EnvironmentMode;
   detectEnvironment(): Promise<Environment>;
   login(useDeviceCode: boolean): Promise<Environment>;
   logout(account: string): Promise<void>;
+  listAzureOptions(): Promise<AzureOptions>;
+  selectSubscription(id: string): Promise<Environment>;
   runQuery(request: QueryRequest): Promise<QueryResult>;
   listResources(): Promise<ResourceInventory>;
   reviewPublication(request: PublicationRequest): Promise<BuildReview>;
@@ -233,6 +281,9 @@ export interface OpenAzClient {
   startPublication(request: PublicationRequest): Promise<Operation>;
   getOperation(id: string): Promise<Operation>;
   cancelOperation(id: string): Promise<Operation>;
+  listOperations(): Promise<Operation[]>;
+  listCapabilities(context: ResourceContext): Promise<Capability[]>;
+  openExternalURL(url: string, context: ResourceContext): Promise<void>;
   listLogs(context: ResourceContext): Promise<LogEntry[]>;
   getMetrics(request: MetricsRequest): Promise<MetricSeries>;
   getCosts(context: ResourceContext): Promise<CostSummary>;

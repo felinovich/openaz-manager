@@ -3,10 +3,29 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte';
   import LineChart from '#lib/components/LineChart.svelte';
-  import { appState, dispatch, selectedResource } from '#lib/state/app';
+  import { appState, dispatch, selectedResource, resourceContext } from '#lib/state/app';
+  import type { OpenAzClient } from '#lib/client/types';
+
+  export let client: OpenAzClient;
 
   $: cpuPoints = $appState.metrics.cpu?.points.map((point) => point.value) ?? [];
   $: memoryPoints = $appState.metrics.memory?.points.map((point) => point.value) ?? [];
+
+  async function openURL(url: string): Promise<void> {
+    if (!$selectedResource) return;
+    try {
+      await client.openExternalURL(url, resourceContext($selectedResource));
+    } catch (error) {
+      dispatch({
+        type: 'set-error',
+        error: {
+          code: 'ENLACE_EXTERNO_BLOQUEADO',
+          message: 'No se pudo abrir el enlace del recurso.',
+          detail: error instanceof Error ? error.message : String(error)
+        }
+      });
+    }
+  }
 </script>
 
 {#if $selectedResource}
@@ -23,12 +42,12 @@
         <dl>
           <div><dt>Sistema operativo</dt><dd>{$selectedResource.runtime ?? 'No informado'}</dd></div>
           <div><dt>Plan</dt><dd>{$selectedResource.plan ?? 'No aplicable'}</dd></div>
-          <div><dt>URL</dt><dd>{#if $selectedResource.url}<a href={$selectedResource.url} target="_blank" rel="noreferrer">{$selectedResource.url}<Icon name="external" size={15} /></a>{:else}No configurada{/if}</dd></div>
+          <div><dt>URL</dt><dd>{#if $selectedResource.url}<button class="link-like" type="button" onclick={() => openURL($selectedResource?.url ?? '')}>{$selectedResource.url}<Icon name="external" size={15} /></button>{:else}No configurada{/if}</dd></div>
           <div><dt>Etiquetas</dt><dd>{Object.entries($selectedResource.tags ?? {}).map(([key, value]) => `${key}: ${value}`).join(' · ') || 'Sin etiquetas'}</dd></div>
         </dl>
       </div>
     </section>
-    <section class="metric-card">
+    {#if $selectedResource.family === 'App Services' || $selectedResource.family === 'Functions'}<section class="metric-card">
       <header><h2>CPU</h2><span>Promedio · última hora</span></header>
       <strong class="metric-value">{cpuPoints.length ? Math.round(cpuPoints.reduce((a, b) => a + b, 0) / cpuPoints.length) : '—'}<small>{cpuPoints.length ? '%' : ''}</small></strong>
       {#if cpuPoints.length}
@@ -41,7 +60,7 @@
       {#if memoryPoints.length}
         <div class="chart-wrap"><LineChart points={memoryPoints} color="#12a79d" fill label="Uso de memoria en la última hora" /><div class="chart-axis"><span>10:00</span><span>10:15</span><span>10:30</span><span>10:45</span><span>11:00</span></div></div>
       {:else}<p class="metric-empty">Métrica no disponible en este momento.</p>{/if}
-    </section>
+    </section>{/if}
   </div>
 {/if}
 
@@ -99,6 +118,16 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+  dd button.link-like {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
   }
   .link-like,
   dd a {

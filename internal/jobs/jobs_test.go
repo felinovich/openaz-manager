@@ -155,8 +155,6 @@ func TestCancelarNoSeSobrescribePorUnExitoPosterior(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
-<<<<<<< HEAD
-=======
 
 func TestRestaurarCargaHistoricoSinReejecutar(t *testing.T) {
 	raiz, err := os.MkdirTemp(".", ".jobs-restaurar-")
@@ -170,11 +168,13 @@ func TestRestaurarCargaHistoricoSinReejecutar(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = almacen.Close() })
 	ahora := time.Now().UTC()
+	progreso := 77.0
 	trabajo := models.TrabajoSnapshot{
 		ID: "job_historico", PlanID: "plan_historico", Tipo: "deploy",
 		Contexto: models.ContextoAzure{SuscripcionID: "sub"},
 		Estado:   models.TrabajoEjecutando, Mensaje: "En curso antes del cierre",
 		CreadoUTC: ahora, ActualizadoUTC: ahora, Secuencia: 3, Cancelable: true,
+		Porcentaje: &progreso,
 	}
 	if err := almacen.GuardarTrabajo(context.Background(), trabajo, trabajo.PlanID); err != nil {
 		t.Fatal(err)
@@ -187,7 +187,8 @@ func TestRestaurarCargaHistoricoSinReejecutar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restaurado.Estado != models.TrabajoEstadoIncierto || restaurado.Cancelable {
+	if restaurado.Estado != models.TrabajoEstadoIncierto || restaurado.Cancelable ||
+		restaurado.Porcentaje != nil {
 		t.Fatalf("snapshot histórico reejecutable o mal reconciliado: %#v", restaurado)
 	}
 	select {
@@ -204,4 +205,20 @@ func TestRestaurarCargaHistoricoSinReejecutar(t *testing.T) {
 		t.Fatalf("la consulta no cayó a SQLite: snapshot=%#v error=%v", desdeStore, err)
 	}
 }
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
+
+func TestTieneTrabajosActivosIncluyeCancelacionPedida(t *testing.T) {
+	for _, estado := range []models.EstadoTrabajo{
+		models.TrabajoPendiente, models.TrabajoEjecutando, models.TrabajoCancelacionPedida,
+	} {
+		if !TieneTrabajosActivos([]models.TrabajoSnapshot{{Estado: estado}}) {
+			t.Fatalf("no se reconoció como activo el estado %s", estado)
+		}
+	}
+	if TieneTrabajosActivos([]models.TrabajoSnapshot{
+		{Estado: models.TrabajoCompletado},
+		{Estado: models.TrabajoFallido},
+		{Estado: models.TrabajoEstadoIncierto},
+	}) {
+		t.Fatal("se marcó un historial final como trabajo activo")
+	}
+}

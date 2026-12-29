@@ -15,6 +15,14 @@ type UIEnvironment struct {
 	Message        string `json:"message"`
 }
 
+type UIAzureOptions struct {
+	Accounts               []Cuenta      `json:"accounts"`
+	Subscriptions          []Suscripcion `json:"subscriptions"`
+	SelectedAccount        string        `json:"selectedAccount,omitempty"`
+	SelectedTenant         string        `json:"selectedTenant,omitempty"`
+	SelectedSubscriptionID string        `json:"selectedSubscriptionId,omitempty"`
+}
+
 type UIResourceContext struct {
 	Account        string `json:"account"`
 	Tenant         string `json:"tenant"`
@@ -22,6 +30,8 @@ type UIResourceContext struct {
 	SubscriptionID string `json:"subscriptionId"`
 	ResourceGroup  string `json:"resourceGroup"`
 	ResourceID     string `json:"resourceId"`
+	ResourceType   string `json:"resourceType"`
+	ResourceKind   string `json:"resourceKind,omitempty"`
 	Environment    string `json:"environment"`
 }
 
@@ -53,14 +63,16 @@ func (r UIResource) Context() UIResourceContext {
 	return UIResourceContext{
 		Account: r.Account, Tenant: r.Tenant, Subscription: r.Subscription,
 		SubscriptionID: r.SubscriptionID, ResourceGroup: r.ResourceGroup,
-		ResourceID: r.ID, Environment: r.Environment,
+		ResourceID: r.ID, ResourceType: r.Type, ResourceKind: r.Runtime,
+		Environment: r.Environment,
 	}
 }
 
 func (c UIResourceContext) Azure() ContextoAzure {
 	return ContextoAzure{
 		CuentaID: c.Account, TenantID: c.Tenant, SuscripcionID: c.SubscriptionID,
-		Grupo: c.ResourceGroup, RecursoID: c.ResourceID, Entorno: c.Environment,
+		Grupo: c.ResourceGroup, RecursoID: c.ResourceID,
+		TipoRecurso: c.ResourceType, KindRecurso: c.ResourceKind, Entorno: c.Environment,
 	}
 }
 
@@ -73,6 +85,8 @@ type UIFileListRequest struct {
 type UIFileEntry struct {
 	Name     string `json:"name"`
 	Kind     string `json:"kind"`
+	Path     string `json:"path"`
+	ETag     string `json:"etag,omitempty"`
 	Size     int64  `json:"size,omitempty"`
 	Modified string `json:"modified"`
 	Icon     string `json:"icon,omitempty"`
@@ -113,11 +127,8 @@ type UIPublicationRequest struct {
 	Slot             string            `json:"slot,omitempty"`
 	ExpectedResponse string            `json:"expectedResponse,omitempty"`
 	ProductionPhrase string            `json:"productionPhrase,omitempty"`
-<<<<<<< HEAD
-=======
 	BuildFingerprint string            `json:"buildFingerprint,omitempty"`
 	BuildReviewed    bool              `json:"buildReviewed,omitempty"`
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 }
 
 type UIOperationEvent struct {
@@ -138,6 +149,8 @@ type UIOperation struct {
 	StartedAt   time.Time          `json:"startedAt"`
 	Bytes       int64              `json:"bytes,omitempty"`
 	TotalBytes  int64              `json:"totalBytes,omitempty"`
+	Resource    *UIResource        `json:"resource,omitempty"`
+	Problem     *Problema          `json:"problem,omitempty"`
 }
 
 type UILogEntry struct {

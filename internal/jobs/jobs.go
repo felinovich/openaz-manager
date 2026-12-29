@@ -64,8 +64,6 @@ func (m *Motor) SetHandler(handler EventoHandler) {
 	m.handler = handler
 	m.mu.Unlock()
 }
-<<<<<<< HEAD
-=======
 
 func (m *Motor) Restaurar(trabajos []models.TrabajoSnapshot) {
 	m.mu.Lock()
@@ -86,6 +84,7 @@ func (m *Motor) Restaurar(trabajos []models.TrabajoSnapshot) {
 			).Problema
 			trabajo.Estado = models.TrabajoEstadoIncierto
 			trabajo.Problema = &p
+			trabajo.Porcentaje = nil
 			trabajo.ActualizadoUTC = m.ahora()
 		}
 		m.trabajos[trabajo.ID] = &controlTrabajo{
@@ -94,7 +93,6 @@ func (m *Motor) Restaurar(trabajos []models.TrabajoSnapshot) {
 		}
 	}
 }
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 
 func (m *Motor) RegistrarPlan(plan models.OperacionPlan) {
 	m.mu.Lock()
@@ -290,10 +288,22 @@ func (m *Motor) actualizar(control *controlTrabajo, estado models.EstadoTrabajo,
 			estado = models.TrabajoEstadoIncierto
 			hito = "final"
 			mensaje = "La cancelación no puede confirmar el resultado remoto."
-			problema = nil
+			p := models.NuevoError(
+				"cancelacion_no_confirmada",
+				"La cancelación fue local; comprueba en Azure antes de repetir la operación.",
+				nil,
+				true,
+			).Problema
+			problema = &p
 		}
 	}
 	control.snapshot.Estado = estado
+	if estado == models.TrabajoCompletado {
+		completo := 100.0
+		control.snapshot.Porcentaje = &completo
+	} else if estado == models.TrabajoEstadoIncierto {
+		control.snapshot.Porcentaje = nil
+	}
 	control.snapshot.Hito = hito
 	control.snapshot.Mensaje = models.Depurar(mensaje)
 	control.snapshot.Problema = problema
@@ -339,8 +349,26 @@ func (m *Motor) actualizarDetalle(control *controlTrabajo, estado models.EstadoT
 func (m *Motor) publicar(trabajo models.TrabajoSnapshot) {
 	evento := models.EventoTrabajo{Tipo: "jobs:update", Trabajo: trabajo, FechaUTC: m.ahora()}
 	if m.store != nil {
-		_ = m.store.GuardarTrabajo(context.Background(), trabajo, trabajo.PlanID)
-		_ = m.store.GuardarEvento(context.Background(), evento)
+		if err := m.store.GuardarTrabajo(context.Background(), trabajo, trabajo.PlanID); err != nil {
+			trabajo.Advertencias = append(trabajo.Advertencias, problemaPersistencia(err))
+		}
+		if esEstadoFinal(trabajo.Estado) {
+			if err := m.store.Rotar(context.Background(), 200, 5000); err != nil {
+				trabajo.Advertencias = append(trabajo.Advertencias, problemaPersistencia(err))
+			}
+		}
+		evento.Trabajo = trabajo
+		if err := m.store.GuardarEvento(context.Background(), evento); err != nil {
+			trabajo.Advertencias = append(trabajo.Advertencias, problemaPersistencia(err))
+		}
+	}
+	if len(trabajo.Advertencias) > 0 {
+		m.mu.Lock()
+		if control := m.trabajos[trabajo.ID]; control != nil {
+			control.snapshot.Advertencias = append([]models.Problema(nil), trabajo.Advertencias...)
+		}
+		m.mu.Unlock()
+		evento.Trabajo = trabajo
 	}
 	m.mu.RLock()
 	handler := m.handler
@@ -350,30 +378,40 @@ func (m *Motor) publicar(trabajo models.TrabajoSnapshot) {
 	}
 }
 
+func esEstadoFinal(estado models.EstadoTrabajo) bool {
+	switch estado {
+	case models.TrabajoCompletado, models.TrabajoFallido, models.TrabajoCancelado, models.TrabajoEstadoIncierto:
+		return true
+	default:
+		return false
+	}
+}
+
+func problemaPersistencia(err error) models.Problema {
+	return models.NuevoError(
+		"almacen_degradado",
+		"El resultado del trabajo no se pudo conservar o rotar completamente en SQLite.",
+		err,
+		true,
+	).Problema
+}
+
 func (m *Motor) Snapshot(id string) (models.TrabajoSnapshot, error) {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
 	control, ok := m.trabajos[id]
-<<<<<<< HEAD
-=======
 	var resultado models.TrabajoSnapshot
 	if ok {
 		resultado = copiarSnapshot(control.snapshot)
 	}
 	almacen := m.store
 	m.mu.RUnlock()
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	if !ok {
 		if almacen != nil {
 			return almacen.Trabajo(context.Background(), id)
 		}
 		return models.TrabajoSnapshot{}, models.NuevoError("trabajo_no_encontrado", "No se encontró el trabajo.", nil, false)
 	}
-<<<<<<< HEAD
-	return copiarSnapshot(control.snapshot), nil
-=======
 	return resultado, nil
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 }
 
 func (m *Motor) Snapshots() []models.TrabajoSnapshot {
@@ -382,8 +420,6 @@ func (m *Motor) Snapshots() []models.TrabajoSnapshot {
 	presentes := make(map[string]bool, len(m.trabajos))
 	for _, control := range m.trabajos {
 		resultado = append(resultado, copiarSnapshot(control.snapshot))
-<<<<<<< HEAD
-=======
 		presentes[control.snapshot.ID] = true
 	}
 	almacen := m.store
@@ -397,9 +433,22 @@ func (m *Motor) Snapshots() []models.TrabajoSnapshot {
 				}
 			}
 		}
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	}
 	return resultado
+}
+
+func (m *Motor) TieneTrabajosActivos() bool {
+	return TieneTrabajosActivos(m.Snapshots())
+}
+
+func TieneTrabajosActivos(trabajos []models.TrabajoSnapshot) bool {
+	for _, trabajo := range trabajos {
+		switch trabajo.Estado {
+		case models.TrabajoPendiente, models.TrabajoEjecutando, models.TrabajoCancelacionPedida:
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Motor) Cancelar(id string) (models.TrabajoSnapshot, error) {
@@ -458,6 +507,9 @@ func copiarSnapshot(trabajo models.TrabajoSnapshot) models.TrabajoSnapshot {
 	if trabajo.Problema != nil {
 		problema := *trabajo.Problema
 		copia.Problema = &problema
+	}
+	if trabajo.Advertencias != nil {
+		copia.Advertencias = append([]models.Problema(nil), trabajo.Advertencias...)
 	}
 	return copia
 }

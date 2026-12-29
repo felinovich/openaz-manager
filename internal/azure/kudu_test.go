@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -54,15 +56,38 @@ func TestKuduListaYEscribeConTokenYETag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entradas) != 1 || entradas[0].Nombre != "config.json" || !entradas[0].ModificadoUTC.Equal(time.Date(2026, 12, 28, 20, 0, 0, 0, time.UTC)) {
+	if len(entradas) != 1 || entradas[0].Nombre != "config.json" ||
+		entradas[0].Ruta != "/site/wwwroot/config.json" || entradas[0].ETag != "v1" ||
+		!entradas[0].ModificadoUTC.Equal(time.Date(2026, 12, 28, 20, 0, 0, 0, time.UTC)) {
 		t.Fatalf("listado Kudu incorrecto: %#v", entradas)
 	}
+
 	etag, err := kudu.Escribir(context.Background(), contexto, "/site/wwwroot/config.json", strings.NewReader(`{"ok":true}`), 11, "v1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if etag != "v2" || llamadas != 2 {
 		t.Fatalf("escritura Kudu no comprobada: ETag=%q llamadas=%d", etag, llamadas)
+	}
+}
+
+func TestKuduExponeConflicto412(t *testing.T) {
+	servidor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusPreconditionFailed)
+	}))
+	defer servidor.Close()
+	kudu := NuevoKudu(nil)
+	kudu.cliente = servidor.Client()
+	kudu.resolver = func(context.Context, models.ContextoAzure) (destinoKudu, error) {
+		return destinoKudu{BaseURL: servidor.URL, Token: "local"}, nil
+	}
+	_, err := kudu.Escribir(
+		context.Background(),
+		models.ContextoAzure{SuscripcionID: "sub"},
+		"/site/wwwroot/config.json", strings.NewReader("{}"), 2, "v1",
+	)
+	if err == nil || models.ComoProblema(err).Codigo != "archivo_modificado" {
+		t.Fatalf("el 412 no se tradujo como conflicto versionado: %v", err)
 	}
 }
 
@@ -74,8 +99,6 @@ func TestKuduRechazaRutaTraversalYTokenNoSeRedirige(t *testing.T) {
 	if _, err := urlKudu("http://sitio.example.invalid", "/site/wwwroot", true); err == nil {
 		t.Fatal("se admitió un host Kudu externo por HTTP")
 	}
-<<<<<<< HEAD
-=======
 	if _, err := urlKudu("https://sitio.scm.azurewebsites.net.evil.invalid", "/site/wwwroot", true); err == nil {
 		t.Fatal("se admitió un host HTTPS con sufijo SCM malicioso")
 	}
@@ -91,18 +114,19 @@ func TestKuduRechazaRutaTraversalYTokenNoSeRedirige(t *testing.T) {
 	}
 }
 
-func TestKuduConstruyeHostDesdeARMYCloudActivo(t *testing.T) {
+func TestKuduConsultaYValidaHostSCMDeAzure(t *testing.T) {
 	ruta := falsoAz(t, `
 case "$1:$2" in
   cloud:show) printf '{"name":"AzureCloud","endpoints":{"resourceManager":"https://management.azure.com/"}}' ;;
   account:get-access-token) printf '{"accessToken":"token-kudu-local"}' ;;
-  webapp:show) echo 'enabledHostNames no debe consultarse' >&2; exit 9 ;;
+  webapp:show) printf '{"defaultHostName":"personalizado.example","enabledHostNames":["app-prueba-staging.scm.azurewebsites.net"]}' ;;
   *) exit 8 ;;
 esac`)
 	kudu := NuevoKudu(NuevoRunner(Ejecutable{Ruta: ruta}))
 	contexto := models.ContextoAzure{
 		SuscripcionID: "sub-prueba", Grupo: "rg-prueba",
-		RecursoID: "/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/app-prueba/slots/staging",
+		RecursoID:   "/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/app-prueba/slots/staging",
+		TipoRecurso: "Microsoft.Web/sites/slots", KindRecurso: "app,linux",
 	}
 	destino, err := kudu.resolver(context.Background(), contexto)
 	if err != nil {
@@ -110,6 +134,63 @@ esac`)
 	}
 	if destino.BaseURL != "https://app-prueba-staging.scm.azurewebsites.net" || destino.Token != "token-kudu-local" {
 		t.Fatalf("destino Kudu inesperado: %#v", destino)
+	}
+}
+
+func TestKuduAceptaHostASEOficialComunicadoPorAzure(t *testing.T) {
+	ruta := falsoAz(t, `
+case "$1:$2" in
+  cloud:show) printf '{"name":"AzureCloud","endpoints":{"resourceManager":"https://management.azure.com/"}}' ;;
+  account:get-access-token) printf '{"accessToken":"token"}' ;;
+  functionapp:show) printf '{"enabledHostNames":["function-prueba.scm.ase-segura.p.azurewebsites.net"]}' ;;
+  *) exit 8 ;;
+esac`)
+	kudu := NuevoKudu(NuevoRunner(Ejecutable{Ruta: ruta}))
+	destino, err := kudu.resolver(context.Background(), models.ContextoAzure{
+		SuscripcionID: "sub", Grupo: "rg",
+		RecursoID:   "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Web/sites/function-prueba",
+		TipoRecurso: "Microsoft.Web/sites", KindRecurso: "functionapp,linux",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if destino.BaseURL != "https://function-prueba.scm.ase-segura.p.azurewebsites.net" {
+		t.Fatalf("host ASE oficial rechazado o alterado: %#v", destino)
+	}
+}
+
+func TestKuduRechazaHostSCMAtacanteYNoUsaNombrePersonalizado(t *testing.T) {
+	for _, caso := range []struct {
+		nombre, salida string
+	}{
+		{"host atacante", `{"enabledHostNames":["app-prueba.scm.evil.invalid"]}`},
+		{"nombre personalizado", `{"defaultHostName":"app-prueba.scm.evil.invalid"}`},
+		{"sitio distinto", `{"enabledHostNames":["otro.scm.azurewebsites.net"]}`},
+		{"repositorio distinto", `{"repositorySiteName":"app-otro"}`},
+	} {
+		t.Run(caso.nombre, func(t *testing.T) {
+			ruta := falsoAz(t, `
+case "$1:$2" in
+  cloud:show) printf '{"name":"AzureCloud","endpoints":{"resourceManager":"https://management.azure.com/"}}' ;;
+  webapp:show) cat "$OPENAZ_SHOW" ;;
+  *) exit 8 ;;
+esac`)
+			archivo := filepath.Join(filepath.Dir(ruta), "show.json")
+			if err := os.WriteFile(archivo, []byte(caso.salida), 0600); err != nil {
+				t.Fatal(err)
+			}
+			runner := NuevoRunner(Ejecutable{Ruta: ruta})
+			runner.Entorno = []string{"OPENAZ_SHOW=" + archivo}
+			kudu := NuevoKudu(runner)
+			_, err := kudu.resolver(context.Background(), models.ContextoAzure{
+				SuscripcionID: "sub", Grupo: "rg",
+				RecursoID:   "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Web/sites/app-prueba",
+				TipoRecurso: "Microsoft.Web/sites", KindRecurso: "app,linux",
+			})
+			if err == nil {
+				t.Fatalf("se aceptó un host no autoritativo: %s", caso.salida)
+			}
+		})
 	}
 }
 
@@ -137,5 +218,4 @@ func TestKuduNuevoArchivoExigeNoExistencia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 }

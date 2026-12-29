@@ -1,6 +1,9 @@
 # Criterios de aceptación
 
-Usa un ejecutable az de prueba y servidores HTTP locales con respuestas ficticias. Bloquea el acceso accidental a Azure en la automatización. Comprueba el recorrido completo desde la interfaz hasta el adaptador y la respuesta, además de probar funciones aisladas. Entrega evidencia por fila.
+Las pruebas automáticas usan un ejecutable `az` de prueba y servidores HTTP
+locales con respuestas ficticias. No deben modificar Azure ni generar cargos.
+La tabla siguiente es la matriz objetivo; una fila no se considera verificada
+hasta que `VERIFICACION.md` contenga un comando y evidencia ejecutados.
 
 | Caso | Prueba y resultado esperado |
 |---|---|
@@ -19,14 +22,38 @@ Usa un ejecutable az de prueba y servidores HTTP locales con respuestas ficticia
 | Diseño | Capturar las cuatro vistas a 1584 × 992 y comparar con referencias. Revisar 1280 × 800 y 1024 × 720, escalado alto, tema oscuro, navegación por teclado y foco. |
 | Distribución | Construir por sistema y comprobar apertura sin servidor de desarrollo. Informar por separado compilación, ejecución gráfica y pruebas con Azure real. |
 
-## Recorrido de prueba local
+## Cobertura automatizada vigente
 
-Ejecutar los dobles con `go test ./...` y `npm --prefix frontend test`. El
-recorrido Go crea una carpeta relativa al repositorio, un ejecutable `az` local,
-cuenta, grupo y App Service sintéticos. Nunca se consulta Azure. Prueba el
-inventario con contexto completo, la verificación posterior a una acción, el
-inicio/detención de trabajos, una publicación Go compilada realmente, un ZIP,
-una respuesta HTTP local, Kudu con `httptest`, transferencia de bytes y
-configuración transmitida en archivo privado sin secretos en argumentos.
+Ejecutar:
 
-En VERIFICACION.md anotar por caso el sistema, comando o recorrido, evidencia, resultado y limitación. Una prueba simulada satisfactoria no acredita conectividad real. Dejar las comprobaciones reales pendientes para un entorno autorizado.
+```sh
+go test -race ./...
+go vet ./...
+npm --prefix frontend run check
+npm --prefix frontend test
+npm --prefix frontend run build
+git diff --check
+```
+
+La cobertura local focalizada incluye:
+
+- selección de suscripción persistida sin `az account set`, aislamiento de
+  inventario y diagnóstico posterior;
+- refresh App Service que espera la consulta real y propaga su error o demora;
+- capacidades estables por familia y ausencia de acciones de estado en grupos,
+  Storage, redes y Key Vault;
+- ruta/ETag de Kudu, validación previa, `If-Match`, `If-None-Match` y traducción
+  visible del conflicto 412;
+- publicación con porcentaje solo durante bytes reales de ZIP e indeterminación
+  durante compilación, CLI y verificación;
+- restauración a estado incierto, historial sin relanzamiento y detección de
+  trabajos activos para el diálogo de cierre;
+- Resource Manager validado contra endpoints oficiales, con nube china y
+  endpoint falso local;
+- reducer de contexto/logout, historial y rutas de carga por familia;
+- allowlist HTTPS para portal, documentación y host del recurso;
+- rotación SQLite con límites no sensibles.
+
+Los dobles no prueban permisos, red, cuota, coste, certificados, mutaciones
+reales ni disponibilidad del proveedor. En `VERIFICACION.md` se debe anotar
+por separado cualquier validación con Azure real y autorizada.

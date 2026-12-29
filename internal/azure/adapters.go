@@ -270,7 +270,7 @@ func (a *AdaptadorCLI) verificarEliminacion(ctx context.Context, req models.Oper
 func construirArgs(base []string, req models.OperacionRequest) ([]string, error) {
 	args := append([]string(nil), base...)
 	args = append(args, "--subscription", req.Contexto.SuscripcionID)
-	if req.Contexto.Grupo != "" {
+	if req.Contexto.Grupo != "" && req.Familia != "grupos" {
 		args = append(args, "--resource-group", req.Contexto.Grupo)
 	}
 	nombre := req.Nombre
@@ -340,11 +340,7 @@ func parametrosPermitidos(familia, accion string) map[string]bool {
 		"containerapps:update":          {"image", "cpu", "memory", "min-replicas", "max-replicas"},
 		"storage:create":                {"location", "sku", "kind"},
 		"storage:update":                {"sku", "kind"},
-<<<<<<< HEAD
-		"vm:create":                     {"location", "image", "size"},
-=======
 		"vm:create":                     {"location", "image", "size", "admin-username", "ssh-key-values"},
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		"network:create":                {"location", "address-prefix", "subnet-name", "subnet-prefix"},
 		"network:update":                {"address-prefixes"},
 		"keyvault:create":               {"location", "sku", "enable-rbac-authorization"},
@@ -402,14 +398,20 @@ func impactoPredeterminado(req models.OperacionRequest) models.Impacto {
 	}
 }
 
-func capacidades(prefix string, acciones ...string) []models.Capacidad {
+func capacidades(familia string, acciones ...string) []models.Capacidad {
 	resultado := make([]models.Capacidad, 0, len(acciones))
 	for _, accion := range acciones {
-		destructiva := accion == "eliminar" || accion == "delete" || accion == "intercambiar"
+		lectura := strings.HasPrefix(accion, "view-")
+		destructiva := accion == "delete" || accion == "slot-delete" || accion == "slot-swap"
 		resultado = append(resultado, models.Capacidad{
-			Accion: accion, Nombre: strings.TrimSpace(prefix + " " + accion),
-			Escritura: true, Destructiva: destructiva, Disponible: true,
-			Confirmacion: "Confirmación explícita requerida",
+			Accion: accion, Nombre: nombreCapacidad(familia, accion),
+			Escritura: !lectura, Destructiva: destructiva, Disponible: true,
+			Confirmacion: func() string {
+				if lectura {
+					return ""
+				}
+				return "Confirmación explícita requerida"
+			}(),
 		})
 	}
 	return resultado
@@ -420,7 +422,7 @@ func NuevosAdaptadores(r *Runner) map[string]Adaptador {
 		"grupos": nuevoAdaptador(r, "grupos", map[string][]string{
 			"create": {"group", "create"}, "delete": {"group", "delete", "--yes"},
 			"tag": {"group", "update"},
-		}, "crear", "eliminar", "etiquetar"),
+		}, "view-summary", "view-costs", "create", "delete", "tag"),
 		"appservice": nuevoAdaptador(r, "appservice", map[string][]string{
 			"create": {"webapp", "create"}, "start": {"webapp", "start"},
 			"stop": {"webapp", "stop"}, "restart": {"webapp", "restart"},
@@ -433,46 +435,51 @@ func NuevosAdaptadores(r *Runner) map[string]Adaptador {
 			"restriction-add":    {"webapp", "config", "access-restriction", "add"},
 			"restriction-remove": {"webapp", "config", "access-restriction", "remove"},
 			"scale":              {"appservice", "plan", "update"},
-		}, "crear", "iniciar", "detener", "reiniciar", "publicar", "eliminar",
-			"crear ranura", "eliminar ranura", "intercambiar ranuras", "administrar dominios",
-			"administrar restricciones", "escalar"),
+		}, "view-summary", "view-files", "view-config", "view-publications",
+			"view-logs", "view-metrics", "view-costs", "create", "start", "stop",
+			"restart", "deploy", "delete", "slot-create", "slot-delete", "slot-swap",
+			"hostname-add", "hostname-delete", "restriction-add", "restriction-remove", "scale"),
 		"functions": nuevoAdaptador(r, "functions", map[string][]string{
 			"create": {"functionapp", "create"}, "start": {"functionapp", "start"},
 			"stop": {"functionapp", "stop"}, "restart": {"functionapp", "restart"},
 			"deploy": {"functionapp", "deployment", "source", "config-zip"},
-		}, "crear", "iniciar", "detener", "reiniciar", "publicar"),
+		}, "view-summary", "view-files", "view-config", "view-publications",
+			"view-logs", "view-metrics", "view-costs", "create", "start", "stop",
+			"restart", "deploy"),
 		"containerapps": nuevoAdaptador(r, "containerapps", map[string][]string{
 			"create": {"containerapp", "create"}, "restart": {"containerapp", "revision", "restart"},
 			"update": {"containerapp", "update"}, "delete": {"containerapp", "delete", "--yes"},
-		}, "crear", "actualizar", "reiniciar", "eliminar"),
+		}, "view-summary", "view-costs", "create", "update", "restart", "delete"),
 		"storage": nuevoAdaptador(r, "storage", map[string][]string{
 			"create": {"storage", "account", "create"}, "update": {"storage", "account", "update"},
 			"delete": {"storage", "account", "delete", "--yes"},
-		}, "crear", "actualizar", "eliminar"),
+		}, "view-summary", "view-costs", "create", "update", "delete"),
 		"vm": nuevoAdaptador(r, "vm", map[string][]string{
 			"create": {"vm", "create", "--authentication-type", "ssh"}, "start": {"vm", "start"}, "restart": {"vm", "restart"},
 			"stop": {"vm", "stop"}, "deallocate": {"vm", "deallocate"}, "delete": {"vm", "delete", "--yes"},
-		}, "crear", "iniciar", "reiniciar", "detener", "desasignar", "eliminar"),
+		}, "view-summary", "view-costs", "create", "start", "restart", "stop",
+			"deallocate", "delete"),
 		"network": nuevoAdaptador(r, "network", map[string][]string{
 			"create": {"network", "vnet", "create"}, "update": {"network", "vnet", "update"},
 			"delete": {"network", "vnet", "delete"},
-		}, "crear", "actualizar", "eliminar"),
+		}, "view-summary", "view-costs", "create", "update", "delete"),
 		"keyvault": nuevoAdaptador(r, "keyvault", map[string][]string{
 			"create": {"keyvault", "create"}, "update": {"keyvault", "update"},
 			"delete": {"keyvault", "delete", "--yes"},
-		}, "crear", "actualizar", "eliminar"),
+		}, "view-summary", "view-costs", "create", "update", "delete"),
 		"databases": nuevoAdaptador(r, "databases", map[string][]string{
 			"create":          {"postgres", "flexible-server", "create"},
 			"create-postgres": {"postgres", "flexible-server", "create"},
 			"create-mysql":    {"mysql", "flexible-server", "create"},
 			"create-sql":      {"sql", "server", "create"}, "delete-postgres": {"postgres", "flexible-server", "delete", "--yes"},
-		}, "crear-postgresql", "crear-mysql", "crear-sql", "eliminar"),
+		}, "view-summary", "view-costs", "create-postgres", "create-mysql",
+			"create-sql", "delete-postgres"),
 		"monitor": nuevoAdaptador(r, "monitor", map[string][]string{
 			"metrics": {"monitor", "metrics", "list"},
-		}, "consultar"),
+		}, "view-metrics"),
 		"costos": nuevoAdaptador(r, "costos", map[string][]string{
 			"query": {"costmanagement", "query", "--type", "Usage"},
-		}, "consultar"),
+		}, "view-costs"),
 	}
 }
 
@@ -493,20 +500,27 @@ func nuevoAdaptador(r *Runner, familia string, comandos map[string][]string, acc
 }
 
 func normalizarAccionCapacidad(accion string) string {
-	normalizada := strings.ToLower(strings.TrimSpace(accion))
-	switch {
-	case strings.HasPrefix(normalizada, "crear"):
-		switch {
-		case strings.Contains(normalizada, "postgres"):
-			return "create-postgres"
-		case strings.Contains(normalizada, "mysql"):
-			return "create-mysql"
-		case strings.Contains(normalizada, "sql"):
-			return "create-sql"
-		default:
-			return "create"
-		}
-	default:
-		return normalizada
+	return strings.ToLower(strings.TrimSpace(accion))
+}
+
+func nombreCapacidad(familia, accion string) string {
+	nombres := map[string]string{
+		"view-summary": "Ver resumen", "view-files": "Explorar archivos Kudu",
+		"view-config": "Ver configuración", "view-publications": "Ver publicaciones",
+		"view-logs": "Ver registros", "view-metrics": "Ver métricas",
+		"view-costs": "Ver costos", "create": "Crear", "start": "Iniciar",
+		"stop": "Detener", "restart": "Reiniciar", "deploy": "Publicar",
+		"delete": "Eliminar", "update": "Actualizar configuración", "tag": "Editar etiquetas",
+		"slot-create": "Crear ranura", "slot-delete": "Eliminar ranura",
+		"slot-swap": "Intercambiar ranuras", "hostname-add": "Añadir dominio",
+		"hostname-delete": "Eliminar dominio", "restriction-add": "Añadir restricción",
+		"restriction-remove": "Eliminar restricción", "scale": "Escalar",
+		"deallocate": "Desasignar", "create-postgres": "Crear PostgreSQL",
+		"create-mysql": "Crear MySQL", "create-sql": "Crear Azure SQL",
+		"delete-postgres": "Eliminar PostgreSQL",
 	}
+	if nombre := nombres[accion]; nombre != "" {
+		return nombre
+	}
+	return strings.TrimSpace(familia + " " + accion)
 }

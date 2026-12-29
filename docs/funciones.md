@@ -1,75 +1,139 @@
 # Funciones de la aplicación
 
-## Acceso y navegación
+Este documento describe la cobertura vinculante de la versión actual. Las
+capacidades no incluidas aquí siguen fuera del producto; no se simulan ni se
+presentan como disponibles. OpenAz Manager no es un producto oficial de
+Microsoft.
 
-En el primer inicio detecta az, versión, conectividad y sesiones disponibles. Si falta az ofrece instalación guiada mediante el sitio oficial y Reintentar. Permite iniciar sesión mediante el flujo de Microsoft, usar código de dispositivo cuando proceda, seleccionar cuenta, directorio y suscripción, actualizar y cerrar sesión con aviso del alcance sobre la CLI compartida. Si expira la sesión preserva formularios sin secretos y permite reautenticar sin repetir escrituras.
+## Contexto de Azure
 
-Barra superior con búsqueda por nombre, grupo, tipo y suscripción, notificaciones locales, preferencias y cuenta. Árbol plegable por suscripción, grupo o servicio, carga bajo demanda, favoritos y recientes. Pestañas para recursos simultáneos, menú contextual y apertura segura en el portal. Barra inferior con conexión y versión de az. Panel ajustable con Salida, Terminal, Operaciones y Transferencias. Terminal de órdenes az iniciadas por el usuario con vista previa, salida depurada y copia del comando equivalente cuando sea seguro. No interpretar sintaxis de intérprete del sistema.
+- En el primer inicio se consulta Azure CLI, su versión y la sesión disponible.
+  Si `az` falta o la sesión no es utilizable, se muestra el diagnóstico real.
+- Las cuentas, directorios y suscripciones visibles se obtienen con
+  `az account list --all`. La suscripción se selecciona por ID, se valida otra
+  vez y se guarda como preferencia local no sensible.
+- La aplicación pasa `--subscription` a cada consulta. No ejecuta
+  `az account set`. Al cambiar de contexto, inventario, favoritos, recientes,
+  perfiles y operaciones visibles quedan aislados por identidad, directorio y
+  suscripción.
+- `logout` exige confirmación: Azure CLI comparte su sesión con otras
+  aplicaciones del equipo. Después del cierre se repite el diagnóstico y se
+  limpia el contexto visible; no se elimina la caché de Azure CLI.
 
-## Inventario y acciones
+## Inventario y capacidades
 
-Todo recurso muestra identificador, ubicación, grupo, suscripción, etiquetas y acciones compatibles. Para los tipos siguientes incluye creación mediante formularios específicos con selector de región, nombre, restricciones, plan, dependencias existentes o nuevas, resumen de impacto, posible costo, confirmación y seguimiento. Para tipos desconocidos ofrece detalle de solo lectura y enlace al portal.
+El inventario pertenece a una sola suscripción seleccionada. Enumera grupos y
+recursos paginados, conserva IDs ARM completos y vuelve a consultar el detalle
+de App Service/Functions. La ausencia de estado se muestra como **desconocido**,
+no como detenido.
 
-| Ámbito | Acciones y vistas |
-|---|---|
-| Grupos | Crear, listar, editar etiquetas, examinar dependencias y eliminar con inventario previo. |
-| App Service | Crear plan y aplicación, abrir sitio, iniciar, detener, reiniciar, publicar, archivos, configuración, historial, registros, métricas, dominios, certificados, escalado, redes y restricciones de acceso. Crear, comparar e intercambiar ranuras indicando origen y destino. |
-| Functions | Crear, seleccionar hospedaje y almacenamiento, listar funciones, publicar paquete compatible, configuración, registros, métricas y operaciones de estado admitidas. |
-| Container Apps | Crear y elegir entorno, imagen, puerto y acceso, publicar revisión, consultar réplicas, escalar, configurar tráfico, variables y registros. |
-| Almacenamiento | Crear cuentas, contenedores y recursos compartidos. Explorar Blob y Azure Files, transferir, gestionar propiedades y niveles disponibles. Enlaces temporales solo bajo solicitud con permisos mínimos, caducidad visible y sin historial. |
-| PostgreSQL, MySQL y Azure SQL | Crear servidores y bases compatibles, gestionar acceso de red, capacidad, métricas, política de copias, puntos de restauración y recuperación a destino compatible. Mostrar si exige un servidor nuevo. Editor SQL fuera del alcance acordado. |
-| Máquinas virtuales | Crear con imagen, tamaño, red y clave pública. Iniciar, reiniciar, detener y desasignar como acciones distintas. Mostrar direcciones, discos, instantáneas, reglas, métricas y abrir cliente SSH local con verificación del servidor. |
-| Redes | Crear y administrar redes virtuales, subredes, IP públicas, grupos y reglas de seguridad. Advertir sobre exposición pública y dependencias. |
-| Key Vault | Crear almacenes, listar metadatos de secretos y versiones, gestionar referencias. Nunca revelar valores por defecto. |
-| Supervisión y costos | Gráficos con período, unidad y granularidad, solicitudes, fallos, CPU, memoria y registros. Costos por período, servicio y grupo, comparación mensual, moneda, fecha del dato, previsión si existe, presupuestos y alertas. Distinguir falta de permisos y ausencia de datos. |
+Cada familia obtiene capacidades desde su adaptador Go. La interfaz solo crea
+pestañas y acciones admitidas:
 
-Para eliminar, sobrescribir, intercambiar ranuras o modificar producción, muestra destino completo e impacto antes de ejecutar. Solicita nombre exacto al eliminar grupos. No deduzcas el entorno solo del nombre. Distingue ranura principal de etiqueta local. Registra resultado y vuelve a consultar el recurso.
+| Familia | Lectura actual | Escrituras con contrato actual |
+|---|---|---|
+| Grupos | Resumen y costos | Crear, etiquetar y eliminar |
+| App Service | Resumen, Kudu, configuración, publicaciones, registros, métricas y costos | Crear, iniciar, detener, reiniciar, publicar y eliminar |
+| Functions | Resumen, Kudu, configuración, publicaciones, registros, métricas y costos | Crear, iniciar, detener, reiniciar y publicar |
+| Container Apps | Resumen y costos | Crear, actualizar, reiniciar y eliminar |
+| VM | Resumen y costos | Crear con SSH explícito, iniciar, reiniciar, detener, desasignar y eliminar |
+| Storage | Resumen y costos | Crear, actualizar y eliminar la cuenta |
+| Redes | Resumen y costos | Crear, actualizar y eliminar VNet |
+| Key Vault | Resumen y costos | Crear, actualizar y eliminar almacén |
+| Bases de datos | Resumen y costos | Las creaciones están bloqueadas hasta tener entrega segura de contraseña |
 
-## Configuración y archivos
+Slots, dominios, restricciones y escalado existen en adaptadores App Service,
+pero no tienen formulario seguro completo; aparecen deshabilitados con el
+motivo correspondiente. No se muestran acciones de estado en grupos, Storage,
+redes o Key Vault. Tipos desconocidos quedan en modo de solo lectura.
 
-- Variables y cadenas de conexión ocultas. Permite agregar, editar, eliminar, marcar por ranura, comparar, copiar entre servicios, importar .env sin ejecutar su contenido y exportar con secretos omitidos. Presenta diferencias antes de aplicar, conserva claves no modificadas y advierte de reinicios.
-- Explorador local y remoto con rutas editables, subir un nivel, historial, actualizar, ordenar, filtrar, selección múltiple, arrastrar y soltar y menús contextuales. Mostrar nombre, tamaño, modificación y recuento. Subir, descargar, crear, renombrar, eliminar, propiedades, vista previa de imágenes y edición de texto con aviso de cambios sin guardar.
-- Comparar por ruta, tamaño y fecha, indicar incertidumbre y permitir verificar contenido. Para sincronizar elegir dirección y previsualizar altas, cambios y conflictos. Por defecto no borrar. Resolver colisiones con omitir, renombrar o reemplazar. Verificar versión antes de sobrescribir. Cola con progreso, velocidad, cancelación y reintento por elemento.
-- Si Kudu no está disponible, la red bloquea acceso o el contenido está montado en solo lectura, explicar la causa y desactivar únicamente las operaciones afectadas. Ofrecer nueva publicación cuando corresponda.
+Toda escritura vuelve a resolver cuenta, directorio, suscripción, recurso y
+entorno. Producción o entorno sin especificar exige texto reforzado. Eliminar un
+grupo exige su nombre exacto. Tras una escritura aceptada se consulta el
+resultado remoto; Azure CLI con código cero no basta.
+
+## Archivos
+
+Kudu solo se consulta para App Service y Functions clasificados mediante
+`type`/`kind` reales. Go consulta `az webapp show` o `az functionapp show`,
+valida HTTPS, el host SCM comunicado por Azure, la nube, el sitio/ranura, la
+ruta, el token efímero y las redirecciones. Incluye dominios SCM coherentes de
+ASE. Si Azure no devuelve un endpoint validable o este no pertenece a la
+allowlist oficial, la operación devuelve un error real; no se sustituye por una
+conjetura ni por datos de ejemplo. Las entradas expuestas conservan ruta y ETag.
+
+Al sustituir un archivo remoto, la interfaz confirma la ETag observada y vuelve
+a listar. Go repite esa lectura antes del PUT, exige `versionBase` y envía
+`If-Match`. Si la versión cambió, el conflicto HTTP 412 se muestra al usuario.
+Un archivo nuevo usa `If-None-Match: *`.
+
+Las transferencias reportan porcentaje únicamente a partir de bytes reales.
+Mientras no existen bytes medidos usan progreso indeterminado. Las rutas locales
+deben pertenecer a la raíz elegida mediante el diálogo del escritorio.
+Sincronización, Azure Files, Blob Storage, edición remota y renombrado no están
+admitidos.
 
 ## Publicación
 
-El botón principal abre el asistente. Su menú permite elegir, editar, duplicar o eliminar perfiles. Cada perfil vincula proyecto, cuenta, suscripción, grupo, identificador de destino, ranura, compilación, exclusiones y verificación. Volver a validar el destino antes de usarlo. Permitir varios proyectos con cola independiente, límite de concurrencia y exclusión por destino.
+La publicación está limitada a App Service y Functions mediante ZIP y Azure
+CLI. Go inspecciona manifiestos y deriva una estrategia revisable; el navegador
+no construye órdenes. Antes de publicar se validan el destino, el contexto,
+la ranura, la estrategia, la huella de compilación y la confirmación de riesgo.
 
-1. **Proyecto.** Elegir carpeta o paquete. Detectar tecnología por manifiestos y pedir elección ante ambigüedad. En repositorios múltiples seleccionar subproyecto. Inspeccionar sin ejecutar código.
-2. **Destino.** Seleccionar cuenta, suscripción, grupo, servicio existente o nuevo, ranura y entorno. Verificar compatibilidad de sistema, arquitectura, plan, permisos y conectividad disponibles.
-3. **Compilación.** Mostrar ejecutable, argumentos, carpeta de trabajo, salida, exclusiones, dependencias y comando de inicio. Permitir ajustar. Excluir secretos, .env, metadatos Git, archivos de credenciales y resultados anteriores. Mostrar manifiesto y tamaño. No ejecutar instrucciones de proyectos desconocidos sin revisión.
-4. **Revisión.** Presentar origen y destino, nombre de perfil, verificación opcional con ruta y respuesta esperada, advertencia de producción y botón Publicar ahora. Guardar el perfil sin credenciales. Reutilizarlo con una acción y conservar confirmaciones de riesgo.
+El progreso usa hitos. Solo el empaquetado puede mostrar porcentaje basado en
+bytes del ZIP. Compilación, Azure CLI, transferencia y verificación usan
+progreso indeterminado. El 100 % aparece únicamente cuando el resultado final
+está confirmado. La comprobación HTTP es opcional y se limita a un origen HTTPS
+verificado.
 
-| Detección | Preparación recomendada |
-|---|---|
-| Go, go.mod | Elegir paquete principal, compilar para SO y arquitectura correctos, comprobar dependencias nativas y arranque. Para destinos sin entorno adecuado ofrecer contenedor. |
-| .NET, csproj o fsproj | dotnet publish en Release hacia carpeta aislada y verificar versión del entorno. |
-| React, Angular, Vue, SvelteKit, Node.js | Identificar gestor por archivo de bloqueo y comandos declarados. Diferenciar sitios estáticos y aplicaciones que necesitan servidor. Validar carpeta final, dependencias y arranque. |
-| Python, PHP | Detectar pyproject.toml, requirements.txt o composer.json. Elegir compilación remota compatible o paquete preparado con dependencias y punto de entrada. |
-| Java | Detectar Maven o Gradle, identificar JAR o WAR y usar destino compatible. |
-| Flutter Web y HTML | Compilar con flutter build web o elegir raíz estática. Comprobar index.html y reglas de navegación. |
-| Docker | Revisar contexto, registro, arquitectura, etiqueta y destino. Compilar, subir imagen autorizada y actualizar servicio por referencia exacta. |
+Docker, restauración automática, Azure Files y publicación en otros destinos
+no tienen una ruta ZIP segura y no se exponen.
 
-Progreso en cinco hitos, desde compilación hasta verificación. Marca lo omitido y lo pendiente. Usa bytes reales o progreso por hitos identificado como estimación. Si Azure no informa porcentaje, usa indicador indeterminado. Mostrar reloj, registro secuencial, pausa visual sin detener la operación, copia, descarga depurada y segundo plano. Cerrar la ventana de progreso no cancela el trabajo. Al salir de la aplicación con operaciones activas advertir del impacto.
+## Configuración, métricas, registros y costos
 
-Verificar estado remoto y después consultar la ruta configurada con espera limitada. Distinguir publicación correcta, verificación omitida, fallo de despliegue, fallo de salud y estado incierto. Un error de salud no implica que siga activa la versión anterior. Ofrecer abrir sitio, inspeccionar registros, reintentar comprobación y restaurar solo si existe paquete, revisión o ranura válida, previa confirmación. Conservar historial y paquetes opcionales con límites de espacio y limpieza.
+- La configuración de App Service/Functions se lee con Azure CLI y se escribe
+  por REST usando `az rest --body @-`. Los valores no van en argumentos ni
+  archivos temporales de la aplicación.
+- Azure Monitor, Kudu, configuración y registros se solicitan solo para las
+  familias admitidas. Un tipo o `kind` Web desconocido queda como solo lectura
+  incompatible con estos endpoints; no se convierte en Functions por el nombre.
+- Cost Management puede consultar el alcance de suscripción o grupo. Su URL
+  Resource Manager se obtiene con `az cloud show` y debe coincidir con la
+  allowlist oficial, incluida la nube soberana activa.
+- Ausencia de datos, permiso denegado y dato ausente se muestran por separado.
+  Presupuestos, alertas y previsión avanzada siguen fuera del alcance.
 
-## Cobertura vigente
+## Historial, cancelación y cierre
 
-La versión actual conecta inventario, App Service, variables, Kudu para
-listado/transferencia, observabilidad, Cost Management y publicaciones
-ZIP con Azure CLI y adaptadores Go. Las operaciones que no tienen una ruta
-real completa (por ejemplo restauración automática, Azure Files, sincronización
-bidireccional y Docker) no presentan éxito simulado: devuelven un error o quedan
-<<<<<<< HEAD
-excluidas del control. Consulte README.md y VERIFICACION.md para las limitaciones
-precisas por proveedor.
-=======
-excluidas del control. La creación de bases de datos queda bloqueada hasta que
-exista un canal seguro para entregar una contraseña recuperable una sola vez;
-la creación de VM Linux exige usuario y clave pública SSH explícitos, sin claves
-generadas o elegidas de forma oculta. La compilación termina su árbol de procesos
-al cancelar, pero no declara un sandbox completo de archivos o red. Consulte
-README.md y VERIFICACION.md para las limitaciones precisas por proveedor.
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
+`ListOperations` carga trabajos en memoria restaurados desde SQLite y el
+historial de `Motor.Snapshots()`. Un trabajo pendiente, ejecutándose o con
+cancelación solicitada al reiniciar pasa a **estado incierto** y no se relanza.
+
+Cancelar interrumpe la espera local. No confirma que el proceso remoto terminó.
+La UI conserva el mensaje y el problema técnico. Al cerrar, Wails muestra un
+diálogo si hay trabajos pendientes, ejecutándose o con cancelación solicitada;
+el cierre silencioso está prohibido.
+
+## Enlaces externos
+
+No hay apertura directa con `target="_blank"`. `OpenExternalURL` de Go admite
+solo HTTPS hacia `portal.azure.com`, documentación Microsoft y el host HTTPS
+verificado del recurso. JavaScript, HTTP, usuario embebido, puertos no estándar
+y hosts maliciosos se rechazan.
+
+## SQLite
+
+SQLite guarda preferencias, favoritos, recientes, perfiles sin credenciales,
+operaciones y eventos. No guarda tokens, SAS, claves ni valores privados. Los
+límites predeterminados conservan hasta **200 operaciones** y **5000 eventos**.
+Se rota al inicio, después de preferencias y publicaciones/operaciones, y al
+finalizar trabajos. Un error de persistencia o rotación se expone como estado
+degradado o advertencia; no se presenta como éxito oculto.
+
+## Límites externos
+
+Las pruebas automáticas usan dobles locales y no acreditan conectividad,
+permisos, cuota, red privada, precio ni comportamiento real de Azure. Deben
+validarse por separado las mutaciones de cada proveedor, las nubes soberanas,
+los certificados, la firma/notarización, accesibilidad visual y matrices
+Windows/Linux/macOS.

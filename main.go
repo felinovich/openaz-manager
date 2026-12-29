@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 //go:embed all:frontend/build
@@ -25,6 +26,20 @@ type App struct {
 
 func (a *App) Startup(ctx context.Context)  { a.nucleo.Startup(ctx) }
 func (a *App) Shutdown(ctx context.Context) { _ = a.nucleo.Cerrar() }
+func (a *App) BeforeClose(ctx context.Context) bool {
+	if !a.nucleo.TieneTrabajosActivos() {
+		return false
+	}
+	respuesta, err := wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
+		Type:          wailsruntime.QuestionDialog,
+		Title:         "Hay operaciones activas",
+		Message:       "Hay trabajos locales ejecutándose, pendientes o con cancelación solicitada. Cerrar detendrá la espera local, no confirma que el proceso remoto se canceló. ¿Cerrar de todas formas?",
+		Buttons:       []string{"Cerrar de todas formas", "Volver"},
+		DefaultButton: "Volver",
+		CancelButton:  "Volver",
+	})
+	return err != nil || respuesta != "Cerrar de todas formas"
+}
 
 func main() {
 	contenido, err := fs.Sub(assets, "frontend/build")
@@ -47,6 +62,7 @@ func main() {
 		AssetServer:      &assetserver.Options{Assets: contenido},
 		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 255},
 		OnStartup:        aplicacion.Startup,
+		OnBeforeClose:    aplicacion.BeforeClose,
 		OnShutdown:       aplicacion.Shutdown,
 		Bind:             []any{aplicacion},
 	})

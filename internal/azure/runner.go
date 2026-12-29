@@ -196,19 +196,14 @@ func (r *Runner) Ejecutar(ctx context.Context, args []string) (ResultadoCLI, err
 	return r.EjecutarStream(ctx, args, nil)
 }
 
-<<<<<<< HEAD
-=======
 func (r *Runner) EjecutarConEntrada(ctx context.Context, args []string, entrada io.Reader) (ResultadoCLI, error) {
 	return r.ejecutarStream(ctx, args, entrada, nil)
 }
 
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 // EjecutarStream captura siempre ambas salidas y, si se proporciona callback,
 // entrega líneas depuradas mientras el proceso sigue activo. El callback nunca
 // recibe credenciales: los consumidores deben usarlo solo para estado de trabajos.
 func (r *Runner) EjecutarStream(ctx context.Context, args []string, callback func(string, bool)) (ResultadoCLI, error) {
-<<<<<<< HEAD
-=======
 	return r.ejecutarStream(ctx, args, nil, callback)
 }
 
@@ -218,7 +213,6 @@ func (r *Runner) ejecutarStream(
 	entrada io.Reader,
 	callback func(string, bool),
 ) (ResultadoCLI, error) {
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	if r == nil || r.Ejecutable.Ruta == "" {
 		return ResultadoCLI{}, models.NuevoError("az_no_configurado", "Azure CLI no está configurado.", nil, false)
 	}
@@ -247,16 +241,12 @@ func (r *Runner) ejecutarStream(
 	case semaforo <- struct{}{}:
 		defer func() { <-semaforo }()
 	case <-execCtx.Done():
-<<<<<<< HEAD
-		return ResultadoCLI{}, models.NuevoError("az_tiempo_agotado", "Azure CLI no estaba disponible para iniciar la consulta.", execCtx.Err(), true)
-=======
 		if errors.Is(execCtx.Err(), context.Canceled) {
 			return ResultadoCLI{}, models.NuevoError(
 				"operacion_cancelada", "La operación fue cancelada.", execCtx.Err(), false)
 		}
 		return ResultadoCLI{}, models.NuevoError(
 			"az_tiempo_agotado", "Azure CLI no estaba disponible para iniciar la consulta.", execCtx.Err(), true)
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	}
 
 	todosArgs := append([]string{}, r.Ejecutable.Argumentos...)

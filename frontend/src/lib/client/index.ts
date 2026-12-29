@@ -20,17 +20,19 @@ class UnavailableClient implements OpenAzClient {
 
   async login(): ReturnType<OpenAzClient['login']> { return this.unavailable(); }
   async logout(): ReturnType<OpenAzClient['logout']> { return this.unavailable(); }
+  async listAzureOptions(): ReturnType<OpenAzClient['listAzureOptions']> { return this.unavailable(); }
+  async selectSubscription(): ReturnType<OpenAzClient['selectSubscription']> { return this.unavailable(); }
   async runQuery(): ReturnType<OpenAzClient['runQuery']> { return this.unavailable(); }
   async listResources(): ReturnType<OpenAzClient['listResources']> { return this.unavailable(); }
   async listFiles(): ReturnType<OpenAzClient['listFiles']> { return this.unavailable(); }
   async runOperation(): ReturnType<OpenAzClient['runOperation']> { return this.unavailable(); }
-<<<<<<< HEAD
-=======
   async reviewPublication(): ReturnType<OpenAzClient['reviewPublication']> { return this.unavailable(); }
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
   async startPublication(): ReturnType<OpenAzClient['startPublication']> { return this.unavailable(); }
   async getOperation(): ReturnType<OpenAzClient['getOperation']> { return this.unavailable(); }
   async cancelOperation(): ReturnType<OpenAzClient['cancelOperation']> { return this.unavailable(); }
+  async listOperations(): ReturnType<OpenAzClient['listOperations']> { return this.unavailable(); }
+  async listCapabilities(): ReturnType<OpenAzClient['listCapabilities']> { return this.unavailable(); }
+  async openExternalURL(): ReturnType<OpenAzClient['openExternalURL']> { return this.unavailable(); }
   async listLogs(): ReturnType<OpenAzClient['listLogs']> { return this.unavailable(); }
   async getMetrics(): ReturnType<OpenAzClient['getMetrics']> { return this.unavailable(); }
   async getCosts(): ReturnType<OpenAzClient['getCosts']> { return this.unavailable(); }

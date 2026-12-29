@@ -1,17 +1,43 @@
 export namespace models {
-
+	
+	export class Capacidad {
+	    accion: string;
+	    nombre: string;
+	    escritura: boolean;
+	    destructiva: boolean;
+	    confirmacion?: string;
+	    disponible: boolean;
+	    razon?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Capacidad(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.accion = source["accion"];
+	        this.nombre = source["nombre"];
+	        this.escritura = source["escritura"];
+	        this.destructiva = source["destructiva"];
+	        this.confirmacion = source["confirmacion"];
+	        this.disponible = source["disponible"];
+	        this.razon = source["razon"];
+	    }
+	}
 	export class ContextoAzure {
 	    cuentaId: string;
 	    tenantId: string;
 	    suscripcionId: string;
 	    grupo?: string;
 	    recursoId?: string;
+	    resourceType?: string;
+	    resourceKind?: string;
 	    entorno?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ContextoAzure(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.cuentaId = source["cuentaId"];
@@ -19,7 +45,31 @@ export namespace models {
 	        this.suscripcionId = source["suscripcionId"];
 	        this.grupo = source["grupo"];
 	        this.recursoId = source["recursoId"];
+	        this.resourceType = source["resourceType"];
+	        this.resourceKind = source["resourceKind"];
 	        this.entorno = source["entorno"];
+	    }
+	}
+	export class Cuenta {
+	    id: string;
+	    nombre: string;
+	    tenantId: string;
+	    tenantNombre?: string;
+	    predeterminada: boolean;
+	    estado?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Cuenta(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.nombre = source["nombre"];
+	        this.tenantId = source["tenantId"];
+	        this.tenantNombre = source["tenantNombre"];
+	        this.predeterminada = source["predeterminada"];
+	        this.estado = source["estado"];
 	    }
 	}
 	export class PerfilPublicacion {
@@ -38,11 +88,11 @@ export namespace models {
 	    respuestaSaludEsperada?: string;
 	    // Go type: time
 	    actualizadoUtc: any;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new PerfilPublicacion(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -60,7 +110,7 @@ export namespace models {
 	        this.respuestaSaludEsperada = source["respuestaSaludEsperada"];
 	        this.actualizadoUtc = this.convertValues(source["actualizadoUtc"], null);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -79,18 +129,16 @@ export namespace models {
 		    return a;
 		}
 	}
-<<<<<<< HEAD
-=======
 	export class Problema {
 	    codigo: string;
 	    mensaje: string;
 	    detalle?: string;
 	    reintento: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Problema(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.codigo = source["codigo"];
@@ -107,11 +155,11 @@ export namespace models {
 	    huella: string;
 	    requiereScript: boolean;
 	    limitacionSandbox: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RevisionBuild(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.tecnologia = source["tecnologia"];
@@ -123,17 +171,40 @@ export namespace models {
 	        this.limitacionSandbox = source["limitacionSandbox"];
 	    }
 	}
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
+	export class Suscripcion {
+	    id: string;
+	    nombre: string;
+	    tenantId: string;
+	    cuentaId?: string;
+	    estado?: string;
+	    predeterminada: boolean;
+	    entorno?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Suscripcion(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.nombre = source["nombre"];
+	        this.tenantId = source["tenantId"];
+	        this.cuentaId = source["cuentaId"];
+	        this.estado = source["estado"];
+	        this.predeterminada = source["predeterminada"];
+	        this.entorno = source["entorno"];
+	    }
+	}
 	export class UIAppSetting {
 	    name: string;
 	    value: string;
 	    secret: boolean;
 	    slotSetting?: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIAppSetting(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -142,14 +213,52 @@ export namespace models {
 	        this.slotSetting = source["slotSetting"];
 	    }
 	}
+	export class UIAzureOptions {
+	    accounts: Cuenta[];
+	    subscriptions: Suscripcion[];
+	    selectedAccount?: string;
+	    selectedTenant?: string;
+	    selectedSubscriptionId?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UIAzureOptions(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.accounts = this.convertValues(source["accounts"], Cuenta);
+	        this.subscriptions = this.convertValues(source["subscriptions"], Suscripcion);
+	        this.selectedAccount = source["selectedAccount"];
+	        this.selectedTenant = source["selectedTenant"];
+	        this.selectedSubscriptionId = source["selectedSubscriptionId"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class UICostGroup {
 	    name: string;
 	    amount: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UICostGroup(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
@@ -165,11 +274,11 @@ export namespace models {
 	    updatedAt: any;
 	    permissionDenied?: boolean;
 	    groups: UICostGroup[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UICostSummary(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.currency = source["currency"];
@@ -180,7 +289,7 @@ export namespace models {
 	        this.permissionDenied = source["permissionDenied"];
 	        this.groups = this.convertValues(source["groups"], UICostGroup);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -208,11 +317,11 @@ export namespace models {
 	    tenant?: string;
 	    azVersion?: string;
 	    message: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIEnvironment(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.mode = source["mode"];
@@ -228,18 +337,22 @@ export namespace models {
 	export class UIFileEntry {
 	    name: string;
 	    kind: string;
+	    path: string;
+	    etag?: string;
 	    size?: number;
 	    modified: string;
 	    icon?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIFileEntry(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.name = source["name"];
 	        this.kind = source["kind"];
+	        this.path = source["path"];
+	        this.etag = source["etag"];
 	        this.size = source["size"];
 	        this.modified = source["modified"];
 	        this.icon = source["icon"];
@@ -252,12 +365,14 @@ export namespace models {
 	    subscriptionId: string;
 	    resourceGroup: string;
 	    resourceId: string;
+	    resourceType: string;
+	    resourceKind?: string;
 	    environment: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIResourceContext(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.account = source["account"];
@@ -266,6 +381,8 @@ export namespace models {
 	        this.subscriptionId = source["subscriptionId"];
 	        this.resourceGroup = source["resourceGroup"];
 	        this.resourceId = source["resourceId"];
+	        this.resourceType = source["resourceType"];
+	        this.resourceKind = source["resourceKind"];
 	        this.environment = source["environment"];
 	    }
 	}
@@ -273,20 +390,18 @@ export namespace models {
 	    context: UIResourceContext;
 	    side: string;
 	    path: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIFileListRequest(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.context = this.convertValues(source["context"], UIResourceContext);
 	        this.side = source["side"];
 	        this.path = source["path"];
 	    }
-
-<<<<<<< HEAD
-=======
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -322,11 +437,11 @@ export namespace models {
 	    plan?: string;
 	    runtime?: string;
 	    tags: Record<string, string>;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIResource(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -350,18 +465,17 @@ export namespace models {
 	export class UIInventory {
 	    resources: UIResource[];
 	    warnings: Problema[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIInventory(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.resources = this.convertValues(source["resources"], UIResource);
 	        this.warnings = this.convertValues(source["warnings"], Problema);
 	    }
-
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -384,11 +498,11 @@ export namespace models {
 	    time: string;
 	    level: string;
 	    message: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UILogEntry(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.time = source["time"];
@@ -399,11 +513,11 @@ export namespace models {
 	export class UIMetricPoint {
 	    label: string;
 	    value: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIMetricPoint(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.label = source["label"];
@@ -415,18 +529,18 @@ export namespace models {
 	    points: UIMetricPoint[];
 	    // Go type: time
 	    updatedAt: any;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIMetricSeries(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.unit = source["unit"];
 	        this.points = this.convertValues(source["points"], UIMetricPoint);
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -449,18 +563,18 @@ export namespace models {
 	    context: UIResourceContext;
 	    metric: string;
 	    range: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIMetricsRequest(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.context = this.convertValues(source["context"], UIResourceContext);
 	        this.metric = source["metric"];
 	        this.range = source["range"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -483,11 +597,11 @@ export namespace models {
 	    time: string;
 	    message: string;
 	    level: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIOperationEvent(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.time = source["time"];
@@ -508,11 +622,13 @@ export namespace models {
 	    startedAt: any;
 	    bytes?: number;
 	    totalBytes?: number;
-
+	    resource?: UIResource;
+	    problem?: Problema;
+	
 	    static createFrom(source: any = {}) {
 	        return new UIOperation(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -526,8 +642,10 @@ export namespace models {
 	        this.startedAt = this.convertValues(source["startedAt"], null);
 	        this.bytes = source["bytes"];
 	        this.totalBytes = source["totalBytes"];
+	        this.resource = this.convertValues(source["resource"], UIResource);
+	        this.problem = this.convertValues(source["problem"], Problema);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -546,23 +664,23 @@ export namespace models {
 		    return a;
 		}
 	}
-
+	
 	export class UIOperationRequest {
 	    kind: string;
 	    context: UIResourceContext;
 	    payload?: Record<string, any>;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIOperationRequest(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.kind = source["kind"];
 	        this.context = this.convertValues(source["context"], UIResourceContext);
 	        this.payload = source["payload"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -593,20 +711,15 @@ export namespace models {
 	    verify: boolean;
 	    verificationPath: string;
 	    slot?: string;
-<<<<<<< HEAD
-	    confirmed: boolean;
-	    productionPhrase?: string;
-=======
 	    expectedResponse?: string;
 	    productionPhrase?: string;
 	    buildFingerprint?: string;
 	    buildReviewed?: boolean;
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIPublicationRequest(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.context = this.convertValues(source["context"], UIResourceContext);
@@ -620,17 +733,12 @@ export namespace models {
 	        this.verify = source["verify"];
 	        this.verificationPath = source["verificationPath"];
 	        this.slot = source["slot"];
-<<<<<<< HEAD
-	        this.confirmed = source["confirmed"];
-	        this.productionPhrase = source["productionPhrase"];
-=======
 	        this.expectedResponse = source["expectedResponse"];
 	        this.productionPhrase = source["productionPhrase"];
 	        this.buildFingerprint = source["buildFingerprint"];
 	        this.buildReviewed = source["buildReviewed"];
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -652,17 +760,17 @@ export namespace models {
 	export class UIQueryRequest {
 	    context: UIResourceContext;
 	    query: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIQueryRequest(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.context = this.convertValues(source["context"], UIResourceContext);
 	        this.query = source["query"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -684,50 +792,30 @@ export namespace models {
 	export class UIQueryResult {
 	    command: string;
 	    output: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UIQueryResult(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.command = source["command"];
 	        this.output = source["output"];
 	    }
 	}
-<<<<<<< HEAD
-	export class UIResource {
-	    id: string;
-	    name: string;
-	    type: string;
-	    family: string;
-	    location: string;
-	    resourceGroup: string;
-	    subscription: string;
-	    subscriptionId: string;
-	    account: string;
-	    tenant: string;
-	    state: string;
-	    environment: string;
-	    url?: string;
-	    plan?: string;
-	    runtime?: string;
-	    tags: Record<string, string>;
-=======
-
-
+	
+	
 	export class UISettingsUpdate {
 	    context: UIResourceContext;
 	    changes: Record<string, string>;
 	    deleted?: string[];
 	    slotSettings?: Record<string, boolean>;
 	    productionPhrase?: string;
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
-
+	
 	    static createFrom(source: any = {}) {
 	        return new UISettingsUpdate(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.context = this.convertValues(source["context"], UIResourceContext);
@@ -736,48 +824,7 @@ export namespace models {
 	        this.slotSettings = source["slotSettings"];
 	        this.productionPhrase = source["productionPhrase"];
 	    }
-
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-
-	export class UISettingsUpdate {
-	    context: UIResourceContext;
-	    changes: Record<string, string>;
-	    deleted?: string[];
-	    slotSettings?: Record<string, boolean>;
-	    confirmed: boolean;
-	    productionPhrase?: string;
-
-	    static createFrom(source: any = {}) {
-	        return new UISettingsUpdate(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.context = this.convertValues(source["context"], UIResourceContext);
-	        this.changes = source["changes"];
-	        this.deleted = source["deleted"];
-	        this.slotSettings = source["slotSettings"];
-	        this.confirmed = source["confirmed"];
-	        this.productionPhrase = source["productionPhrase"];
-	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;

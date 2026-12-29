@@ -34,6 +34,14 @@ export function ListAppSettings(arg1) {
   return window['go']['main']['App']['ListAppSettings'](arg1);
 }
 
+export function ListAzureOptions() {
+  return window['go']['main']['App']['ListAzureOptions']();
+}
+
+export function ListCapabilities(arg1) {
+  return window['go']['main']['App']['ListCapabilities'](arg1);
+}
+
 export function ListFavorites(arg1) {
   return window['go']['main']['App']['ListFavorites'](arg1);
 }
@@ -44,6 +52,10 @@ export function ListFiles(arg1) {
 
 export function ListLogs(arg1) {
   return window['go']['main']['App']['ListLogs'](arg1);
+}
+
+export function ListOperations() {
+  return window['go']['main']['App']['ListOperations']();
 }
 
 export function ListPublicationProfiles(arg1) {
@@ -66,17 +78,18 @@ export function Logout(arg1) {
   return window['go']['main']['App']['Logout'](arg1);
 }
 
+export function OpenExternalURL(arg1, arg2) {
+  return window['go']['main']['App']['OpenExternalURL'](arg1, arg2);
+}
+
 export function RegisterRecent(arg1) {
   return window['go']['main']['App']['RegisterRecent'](arg1);
 }
 
-<<<<<<< HEAD
-=======
 export function ReviewPublication(arg1) {
   return window['go']['main']['App']['ReviewPublication'](arg1);
 }
 
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 export function RunOperation(arg1) {
   return window['go']['main']['App']['RunOperation'](arg1);
 }
@@ -91,6 +104,10 @@ export function SavePublicationProfile(arg1) {
 
 export function SelectProjectDirectory() {
   return window['go']['main']['App']['SelectProjectDirectory']();
+}
+
+export function SelectSubscription(arg1) {
+  return window['go']['main']['App']['SelectSubscription'](arg1);
 }
 
 export function SetPreference(arg1, arg2) {

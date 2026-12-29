@@ -22,7 +22,7 @@
   import { EventsOff, EventsOn } from '../lib/wailsjs/runtime/runtime';
   import { createClient } from '#lib/client';
   import type { AzureResource, OpenAzClient } from '#lib/client/types';
-  import { appState, dispatch, selectedResource, resourceContext } from '#lib/state/app';
+  import { appState, dispatch, selectedResource, resourceContext, resourceDataScope } from '#lib/state/app';
 
   const client: OpenAzClient = createClient();
   let initialized = false;
@@ -36,15 +36,24 @@
         : await client.listResources();
       const resources = inventory.resources;
       dispatch({ type: 'environment-loaded', environment, resources });
-<<<<<<< HEAD
-=======
+      if (environment.state === 'connected' || environment.state === 'degraded') {
+        dispatch({ type: 'set-operations', operations: [] });
+        try {
+          const operaciones = await client.listOperations();
+          dispatch({ type: 'set-operations', operations: operaciones });
+        } catch (error) {
+          dispatch({
+            type: 'set-message',
+            message: `No se pudo cargar el historial local: ${error instanceof Error ? error.message : String(error)}`
+          });
+        }
+      }
       if (inventory.warnings.length > 0) {
         dispatch({
           type: 'set-message',
           message: `Inventario parcial: ${inventory.warnings.map((warning) => warning.mensaje).join(' ')}`
         });
       }
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
       if (resources[0]) {
         await loadResourceData(resources[0].id);
         await loadReferences(resources[0]);
@@ -82,25 +91,31 @@
     } catch {
       // El recurso se puede usar aunque el historial local no se pueda guardar.
     }
+    const webFamily = resourceDataScope(resource.family).appService;
     const results = await Promise.allSettled([
-        client.listFiles({ context, side: 'local', path: '' }),
+      ...(webFamily ? [
         client.listFiles({ context, side: 'remote', path: '/site/wwwroot' }),
         client.listLogs(context),
-        client.getMetrics({ context, metric: 'cpu', range: '1h' }),
-        client.getMetrics({ context, metric: 'memory', range: '1h' }),
-        client.getMetrics({ context, metric: 'requests', range: '1h' }),
-        client.getMetrics({ context, metric: 'errors', range: '1h' }),
-        client.getCosts(context)
-      ]);
-    const [localFiles, remoteFiles, logs, cpu, memory, requests, errors, costs] = results;
-    if (localFiles.status === 'fulfilled') dispatch({ type: 'set-files', side: 'local', files: localFiles.value });
-    if (remoteFiles.status === 'fulfilled') dispatch({ type: 'set-files', side: 'remote', files: remoteFiles.value });
-    if (logs.status === 'fulfilled') dispatch({ type: 'set-logs', logs: logs.value });
-    if (cpu.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'cpu', series: cpu.value });
-    if (memory.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'memory', series: memory.value });
-    if (requests.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'requests', series: requests.value });
-    if (errors.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'errors', series: errors.value });
-    if (costs.status === 'fulfilled') dispatch({ type: 'set-costs', costs: costs.value });
+        client.getMetrics({ context, metric: 'cpu' as const, range: '1h' }),
+        client.getMetrics({ context, metric: 'memory' as const, range: '1h' }),
+        client.getMetrics({ context, metric: 'requests' as const, range: '1h' }),
+        client.getMetrics({ context, metric: 'errors' as const, range: '1h' })
+      ] : []),
+      client.getCosts(context)
+    ]);
+    let offset = 0;
+    if (webFamily) {
+      const [remoteFiles, logs, cpu, memory, requests, errors] = results.slice(0, 6);
+      if (remoteFiles.status === 'fulfilled') dispatch({ type: 'set-files', side: 'remote', files: remoteFiles.value as never });
+      if (logs.status === 'fulfilled') dispatch({ type: 'set-logs', logs: logs.value as never });
+      if (cpu.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'cpu', series: cpu.value as never });
+      if (memory.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'memory', series: memory.value as never });
+      if (requests.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'requests', series: requests.value as never });
+      if (errors.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'errors', series: errors.value as never });
+      offset = 6;
+    }
+    const costs = results[offset];
+    if (costs?.status === 'fulfilled') dispatch({ type: 'set-costs', costs: costs.value as never });
     const rejected = results.find((result) => result.status === 'rejected');
     if (rejected?.status === 'rejected') {
       dispatch({
@@ -226,7 +241,7 @@
       {#if $selectedResource}
         <ResourceHeader {client} />
         <div class="resource-content">
-          {#if $appState.mainTab === 'Resumen'}<Summary />
+          {#if $appState.mainTab === 'Resumen'}<Summary {client} />
           {:else if $appState.mainTab === 'Archivos'}<Files {client} />
           {:else if $appState.mainTab === 'Configuración'}<Configuration {client} />
           {:else if $appState.mainTab === 'Publicaciones'}<Publications {client} />
@@ -241,7 +256,7 @@
           <h1>{$appState.environment.state === 'az-missing' ? 'Azure CLI no está disponible' : 'Conecta una cuenta de Azure'}</h1>
           <p>{$appState.environment.message}</p>
           <div class="diagnostic-status"><span><Icon name={$appState.environment.state === 'az-missing' ? 'error' : 'info'} size={18} /> Azure CLI: {$appState.environment.azVersion ?? 'no detectado'}</span><span><Icon name="info" size={18} /> Recursos: no se muestran datos ficticios en modo conectado</span></div>
-          <div><button class="button primary" type="button" onclick={() => initialize()}><Icon name="refresh" size={17} /> Reintentar diagnóstico</button>{#if $appState.environment.state === 'az-missing'}<a class="button" href="https://learn.microsoft.com/cli/azure/install-azure-cli" target="_blank" rel="noreferrer"><Icon name="external" size={17} /> Instalar Azure CLI</a>{:else}<button class="button primary" type="button" disabled={$appState.loading} onclick={() => login(false)}><Icon name="user" size={17} /> Iniciar sesión</button><button class="button" type="button" disabled={$appState.loading} onclick={() => login(true)}>Usar código de dispositivo</button>{/if}</div>
+          <div><button class="button primary" type="button" onclick={() => initialize()}><Icon name="refresh" size={17} /> Reintentar diagnóstico</button>{#if $appState.environment.state === 'az-missing'}<button class="button" type="button" onclick={() => client.openExternalURL('https://learn.microsoft.com/cli/azure/install-azure-cli', { account: '', tenant: '', subscription: '', subscriptionId: '', resourceGroup: '', resourceId: '', resourceType: '', environment: 'Sin especificar' })}><Icon name="external" size={17} /> Instalar Azure CLI</button>{:else}<button class="button primary" type="button" disabled={$appState.loading} onclick={() => login(false)}><Icon name="user" size={17} /> Iniciar sesión</button><button class="button" type="button" disabled={$appState.loading} onclick={() => login(true)}>Usar código de dispositivo</button>{/if}</div>
         </section>
       {/if}
     </main>

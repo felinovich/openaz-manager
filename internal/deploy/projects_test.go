@@ -10,11 +10,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-<<<<<<< HEAD
-=======
 	"runtime"
 	"strconv"
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	"strings"
 	"testing"
 	"time"
@@ -91,10 +88,7 @@ func TestPrepararBuildCopiaProyectoAUnaRaizPrivada(t *testing.T) {
 		t.Fatal(err)
 	}
 	privado := filepath.Join(filepath.Dir(raiz), "privado")
-<<<<<<< HEAD
-=======
 	privado, _ = filepath.Abs(privado)
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	plan, err := PrepararBuild(raiz, "Node.js", privado)
 	if err != nil {
 		t.Fatal(err)

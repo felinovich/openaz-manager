@@ -8,15 +8,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-<<<<<<< HEAD
-	"os"
-	"path/filepath"
-=======
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/felinovich/openaz-manager/internal/models"
 )
@@ -135,6 +129,38 @@ func (c *Cliente) Suscripciones(ctx context.Context, req models.PaginaRequest) (
 	return paginar(todas, inicio, req.Limite), nil
 }
 
+func (c *Cliente) ValidarSuscripcion(ctx context.Context, id string) (models.Suscripcion, error) {
+	var cruda struct {
+		ID              string `json:"id"`
+		Name            string `json:"name"`
+		TenantID        string `json:"tenantId"`
+		State           string `json:"state"`
+		EnvironmentName string `json:"environmentName"`
+		User            struct {
+			Name string `json:"name"`
+		} `json:"user"`
+	}
+	if err := c.Runner.JSON(ctx, []string{
+		"account", "show", "--subscription", id,
+		"--output", "json", "--only-show-errors",
+	}, &cruda); err != nil {
+		return models.Suscripcion{}, err
+	}
+	if cruda.ID == "" || !strings.EqualFold(cruda.ID, id) {
+		return models.Suscripcion{}, models.NuevoError(
+			"suscripcion_no_confirmada",
+			"Azure CLI no confirmó la suscripción seleccionada.",
+			nil,
+			false,
+		)
+	}
+	return models.Suscripcion{
+		ID: cruda.ID, Nombre: cruda.Name, TenantID: cruda.TenantID,
+		CuentaID: cruda.User.Name + "@" + cruda.TenantID, Estado: cruda.State,
+		Entorno: cruda.EnvironmentName,
+	}, nil
+}
+
 func (c *Cliente) Recursos(ctx context.Context, req models.PaginaRequest) (models.Pagina[models.Recurso], error) {
 	args := []string{"resource", "list", "--subscription", req.SuscripcionID, "--output", "json", "--only-show-errors"}
 	if req.Grupo != "" {
@@ -241,8 +267,23 @@ func (c *Cliente) ConfiguracionApp(ctx context.Context, contexto models.Contexto
 	if err := contexto.Validar(); err != nil {
 		return nil, err
 	}
+	comando := "webapp"
+	familia, err := ClasificarContexto(contexto)
+	if err != nil {
+		return nil, err
+	}
+	if familia == "functions" {
+		comando = "functionapp"
+	} else if familia != "appservice" {
+		return nil, models.NuevoError(
+			"configuracion_no_admitida",
+			"Este recurso no admite configuración de App Service.",
+			nil,
+			false,
+		)
+	}
 	args := []string{
-		"webapp", "config", "appsettings", "list",
+		comando, "config", "appsettings", "list",
 		"--subscription", contexto.SuscripcionID,
 		"--resource-group", contexto.Grupo,
 		"--name", nombreApp(contexto.RecursoID),
@@ -276,8 +317,23 @@ func (c *Cliente) URLApp(ctx context.Context, contexto models.ContextoAzure) (st
 	if err := contexto.Validar(); err != nil {
 		return "", err
 	}
+	comando := "webapp"
+	familia, err := ClasificarContexto(contexto)
+	if err != nil {
+		return "", err
+	}
+	if familia == "functions" {
+		comando = "functionapp"
+	} else if familia != "appservice" {
+		return "", models.NuevoError(
+			"url_app_no_admitida",
+			"Este tipo de recurso no expone una URL de App Service o Functions.",
+			nil,
+			false,
+		)
+	}
 	args := []string{
-		"webapp", "show",
+		comando, "show",
 		"--subscription", contexto.SuscripcionID,
 		"--resource-group", contexto.Grupo,
 		"--name", nombreApp(contexto.RecursoID),
@@ -316,10 +372,6 @@ func (c *Cliente) ActualizarConfiguracionApp(
 	cambios map[string]string,
 	eliminar []string,
 	configuracionRanura map[string]bool,
-<<<<<<< HEAD
-	directorioSeguro string,
-=======
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 ) ([]models.UIAppSetting, error) {
 	actual, err := c.ConfiguracionApp(ctx, contexto)
 	if err != nil {
@@ -342,12 +394,17 @@ func (c *Cliente) ActualizarConfiguracionApp(
 	for _, nombre := range eliminar {
 		delete(valores, strings.TrimSpace(nombre))
 	}
-	endpoint := "https://management.azure.com" + contexto.RecursoID + "/config/appsettings?api-version=2024-04-01"
-<<<<<<< HEAD
-	if err := c.restPutPrivado(ctx, contexto, endpoint, map[string]any{"properties": valores}, directorioSeguro); err != nil {
-=======
+	cloud, err := nubeActiva(ctx, c.Runner)
+	if err != nil {
+		return nil, err
+	}
+	endpoint, err := endpointResourceManager(
+		cloud, contexto.RecursoID+"/config/appsettings?api-version=2024-04-01",
+	)
+	if err != nil {
+		return nil, err
+	}
 	if err := c.restPutPrivado(ctx, contexto, endpoint, map[string]any{"properties": valores}); err != nil {
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		return nil, err
 	}
 	if len(configuracionRanura) > 0 {
@@ -369,14 +426,15 @@ func (c *Cliente) ActualizarConfiguracionApp(
 			lista = append(lista, nombre)
 		}
 		slices.Sort(lista)
-		endpointRanura := "https://management.azure.com" + contexto.RecursoID + "/config/slotConfigNames?api-version=2024-04-01"
+		endpointRanura, err := endpointResourceManager(
+			cloud, contexto.RecursoID+"/config/slotConfigNames?api-version=2024-04-01",
+		)
+		if err != nil {
+			return nil, err
+		}
 		if err := c.restPutPrivado(ctx, contexto, endpointRanura, map[string]any{
 			"properties": map[string]any{"appSettingNames": lista},
-<<<<<<< HEAD
-		}, directorioSeguro); err != nil {
-=======
 		}); err != nil {
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 			return nil, err
 		}
 	}
@@ -388,43 +446,15 @@ func (c *Cliente) restPutPrivado(
 	contexto models.ContextoAzure,
 	endpoint string,
 	cuerpo any,
-<<<<<<< HEAD
-	directorioSeguro string,
-=======
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 ) error {
 	datos, err := json.Marshal(cuerpo)
 	if err != nil {
 		return err
 	}
-<<<<<<< HEAD
-	archivo, err := os.OpenFile(
-		filepath.Join(directorioSeguro, "cuerpo-configuracion-"+tokenCorto()+".json"),
-		os.O_CREATE|os.O_EXCL|os.O_WRONLY,
-		0600,
-	)
-	if err != nil {
-		return models.NuevoError("configuracion_temporal", "No se pudo preparar el cambio de forma privada.", err, false)
-	}
-	ruta := archivo.Name()
-	defer os.Remove(ruta)
-	if _, err := archivo.Write(datos); err != nil {
-		_ = archivo.Close()
-		return err
-	}
-	if err := archivo.Close(); err != nil {
-		return err
-	}
-	_, err = c.Runner.Ejecutar(ctx, []string{
-		"rest", "--method", "put", "--url", endpoint, "--body", "@" + ruta,
-		"--subscription", contexto.SuscripcionID, "--output", "json", "--only-show-errors",
-	})
-=======
 	_, err = c.Runner.EjecutarConEntrada(ctx, []string{
 		"rest", "--method", "put", "--url", endpoint, "--body", "@-",
 		"--subscription", contexto.SuscripcionID, "--output", "json", "--only-show-errors",
 	}, bytes.NewReader(datos))
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	return err
 }
 
@@ -459,13 +489,6 @@ func claveSensible(clave string) bool {
 	return false
 }
 
-<<<<<<< HEAD
-func tokenCorto() string {
-	return strconv.FormatInt(time.Now().UnixNano(), 36)
-}
-
-=======
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 func paginar[T any](elementos []T, inicio, limite int) models.Pagina[T] {
 	if inicio < 0 || inicio > len(elementos) {
 		inicio = 0

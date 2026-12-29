@@ -38,7 +38,7 @@ no sustituye la falta de backend con recursos ficticios. Para compilar el
 paquete de escritorio:
 
 ```sh
-GOTOOLCHAIN=go1.27.5 ~/go/bin/wails build
+go run github.com/wailsapp/wails/v2/cmd/wails@v2.17.6 build
 ```
 
 Para abrir un binario ya compilado:
@@ -62,9 +62,9 @@ La ubicación real de los artefactos se registra en `VERIFICACION.md`.
    y compruebe `az version`.
 2. Abra OpenAz Manager. En **Inicio** pulse **Iniciar sesión**; el flujo interactivo
    de `az login` sigue siendo propiedad de Azure CLI.
-3. Elija cuenta, directorio y suscripción. Los recursos conservan sus
-   identificadores completos; nombres iguales en suscripciones diferentes no se
-   mezclan.
+3. En **Preferencias**, elija una suscripción. Su cuenta y directorio se
+   derivan y se vuelven a validar; OpenAz no ejecuta `az account set`. El
+   inventario y los datos locales quedan aislados por ese contexto.
 4. Revise el destino y el impacto antes de confirmar una acción. Eliminar un
    grupo exige escribir su nombre exacto.
 5. Use **Publicar** para detectar el proyecto, preparar el destino, revisar el
@@ -86,9 +86,9 @@ npm --prefix frontend ci
 npm --prefix frontend run check
 npm --prefix frontend test
 npm --prefix frontend run build
-go test ./...
+go test -race ./...
 go vet ./...
-GOTOOLCHAIN=go1.27.5 wails build
+go run github.com/wailsapp/wails/v2/cmd/wails@v2.17.6 build
 ```
 
 También puede ejecutar `make check` y `make build`. En Linux instale las
@@ -128,8 +128,8 @@ no se editan manualmente.
 - Las rutas locales pertenecen a una raíz elegida mediante el diálogo nativo;
   las rutas Kudu se validan y se envían con ETag cuando hay una versión base.
 - La vista previa no ejecuta HTML ni contenido remoto.
-- Los enlaces externos se abren con `rel="noreferrer"` y el único visor web es
-  el del escritorio; no se ejecuta HTML remoto.
+- Los enlaces externos pasan por un binding Go con allowlist HTTPS; no existe
+  apertura directa desde el HTML ni ejecución de contenido remoto.
 
 ## Estado y datos locales
 
@@ -140,7 +140,9 @@ La base se crea en el directorio privado de configuración del sistema:
 - Windows: `%APPDATA%\\OpenAz Manager\\`
 
 El archivo contiene preferencias, favoritos, recientes, perfiles sin
-credenciales e historial limitado de operaciones. No borre la caché de Azure
+credenciales e historial limitado de operaciones. Se conservan como máximo 200
+operaciones y 5000 eventos por defecto y se rota al inicio, después de
+preferencias/operaciones y al finalizar trabajos. No borre la caché de Azure
 CLI para recuperar una cuenta; use el flujo de cierre o inicio de sesión.
 
 ## Pruebas
@@ -165,16 +167,21 @@ pública.
   adaptadores están cubiertos con CLI locales falsos y servidores HTTP de
   prueba; la autorización, redes privadas, cuota, compilación remota y
   disponibilidad real deben validarse en la cuenta del usuario.
-- Kudu admite listado, lectura/descarga y subida con ETag, pero la renombración
-  remota, sincronización bidireccional, Blob Storage, Azure Files y revisión de
-  conflictos avanzados siguen fuera de esta versión.
-- La publicación admite estrategias ZIP para Go, .NET, Node.js, Java/Gradle,
-  Flutter, Python/PHP con compilación remota y HTML. Docker requiere publicar
-  una imagen y no se ejecuta mediante la ruta ZIP.
-- Los adaptadores CRUD de otros servicios exponen las familias disponibles en
-  Azure CLI, pero restauraciones, presupuestos, alertas, inventarios completos
-  de discos/NSG/subredes y registro de aplicación en vivo requieren una
-  validación de proveedor adicional.
+- Kudu admite listado, lectura/descarga y subida con ETag únicamente cuando
+  Azure comunica un host SCM oficial compatible con la nube y con el
+  sitio/ranura. Si el endpoint no es validable, la interfaz informa el error.
+  Renombrado remoto, sincronización bidireccional, Blob Storage, Azure Files y
+  revisión de conflictos avanzados siguen fuera de esta versión.
+- La publicación ZIP está expuesta para App Service y Functions. Las estrategias
+  se derivan y revisan en Go, pero cada proveedor y arquitectura requiere
+  validación real. Docker no se publica mediante esa ruta.
+- Existen adaptadores CLI para Container Apps, VM, Storage, redes y Key Vault,
+  aunque sus flujos de interfaz no cubren restauración, certificados, discos,
+  NSG/subredes ni todas las mutaciones de cada proveedor. La creación de bases
+  de datos está bloqueada por falta de un canal seguro para la contraseña.
+- Los historiales restaurados pueden quedar en estado incierto; no se relanzan.
+  Cerrar con trabajos activos pregunta explícitamente y no afirma la
+  cancelación del proceso remoto.
 - Kudu puede estar desactivado, bloqueado por red privada o requerir permisos
   adicionales; OpenAz informa ese error real y no ofrece datos de sustitución.
 

@@ -10,6 +10,7 @@ type EntradaArchivo struct {
 	EsDirectorio  bool      `json:"esDirectorio"`
 	Tamano        int64     `json:"tamano,omitempty"`
 	ModificadoUTC time.Time `json:"modificadoUtc,omitempty"`
+	ETag          string    `json:"etag,omitempty"`
 	SoloLectura   bool      `json:"soloLectura,omitempty"`
 }
 

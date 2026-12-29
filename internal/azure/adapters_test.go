@@ -3,11 +3,42 @@
 package azure
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/felinovich/openaz-manager/internal/models"
 )
+
+func TestConstruirArgsGrupoOmiteResourceGroup(t *testing.T) {
+	for _, accion := range []string{"create", "delete", "tag"} {
+		t.Run(accion, func(t *testing.T) {
+			args, err := construirArgs(NuevosAdaptadores(nil)["grupos"].(*AdaptadorCLI).Comando[accion], models.OperacionRequest{
+				Accion: accion, Familia: "grupos", Nombre: "rg-prueba",
+				Contexto: models.ContextoAzure{
+					SuscripcionID: "sub-prueba", Grupo: "rg-prueba",
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			base := NuevosAdaptadores(nil)["grupos"].(*AdaptadorCLI).Comando[accion]
+			esperados := append([]string(nil), base...)
+			esperados = append(esperados,
+				"--subscription", "sub-prueba", "--name", "rg-prueba",
+				"--output", "json", "--only-show-errors",
+			)
+			if !reflect.DeepEqual(args, esperados) {
+				t.Fatalf("argumentos de grupo inesperados:\nobtenidos: %#v\nesperados: %#v", args, esperados)
+			}
+			for i, argumento := range args {
+				if argumento == "--resource-group" {
+					t.Fatalf("la operación de grupos incluyó --resource-group en %d: %#v", i, args)
+				}
+			}
+		})
+	}
+}
 
 func TestAdaptadorRechazaOpcionesDeDestinoRepetidas(t *testing.T) {
 	adaptador := &AdaptadorCLI{
@@ -39,38 +70,26 @@ func TestAdaptadorConservaSeleccionTipadaDeVM(t *testing.T) {
 		},
 		Nombre: "vm-prueba",
 		Parametros: map[string]string{
-<<<<<<< HEAD
-			"location": "westeurope",
-			"image":    "Ubuntu2404",
-			"size":     "Standard_D2s_v5",
-=======
 			"location":       "westeurope",
 			"image":          "Ubuntu2404",
 			"size":           "Standard_D2s_v5",
 			"admin-username": "openazadmin",
 			"ssh-key-values": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEprueba openaz@local",
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	visible := strings.Join(args, " ")
-<<<<<<< HEAD
-	for _, esperado := range []string{"--image Ubuntu2404", "--size Standard_D2s_v5", "--location westeurope"} {
-=======
 	for _, esperado := range []string{
 		"--image Ubuntu2404", "--size Standard_D2s_v5", "--location westeurope",
 		"--admin-username openazadmin", "--ssh-key-values ssh-ed25519",
 	} {
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		if !strings.Contains(visible, esperado) {
 			t.Fatalf("la selección no llegó al comando: %s", visible)
 		}
 	}
 }
-<<<<<<< HEAD
-=======
 
 func TestAdaptadorVMExigeClavePublicaExplicita(t *testing.T) {
 	adaptador := NuevosAdaptadores(nil)["vm"]
@@ -98,9 +117,26 @@ func TestAdaptadorBaseDeDatosNoMarcaCreacionEntregable(t *testing.T) {
 		t.Fatal("la base de datos se creó sin canal de entrega de credencial")
 	}
 	for _, capacidad := range adaptador.Capacidades() {
-		if strings.HasPrefix(strings.ToLower(capacidad.Accion), "crear") && capacidad.Disponible {
+		if strings.HasPrefix(strings.ToLower(capacidad.Accion), "create") && capacidad.Disponible {
 			t.Fatalf("la capacidad %q aparece disponible: %#v", capacidad.Accion, capacidad)
 		}
 	}
 }
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
+
+func TestCapacidadesUsanContratosEstablesPorFamilia(t *testing.T) {
+	grupos := NuevosAdaptadores(nil)["grupos"].Capacidades()
+	acciones := map[string]bool{}
+	for _, capacidad := range grupos {
+		acciones[capacidad.Accion] = true
+	}
+	for _, accion := range []string{"view-summary", "view-costs", "create", "delete", "tag"} {
+		if !acciones[accion] {
+			t.Fatalf("falta la capacidad estable %q: %#v", accion, grupos)
+		}
+	}
+	for _, accion := range []string{"start", "stop", "restart"} {
+		if acciones[accion] {
+			t.Fatalf("la familia grupos expuso una acción de estado %q", accion)
+		}
+	}
+}

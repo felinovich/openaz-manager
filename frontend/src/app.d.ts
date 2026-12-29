@@ -13,6 +13,8 @@ declare global {
     DetectEnvironment(): Promise<import('#lib/client/types').Environment>;
     Login(useDeviceCode: boolean): Promise<import('#lib/client/types').Environment>;
     Logout(account: string): Promise<void>;
+    ListAzureOptions(): Promise<import('#lib/client/types').AzureOptions>;
+    SelectSubscription(id: string): Promise<import('#lib/client/types').Environment>;
     RunQuery(request: import('#lib/client/types').QueryRequest): Promise<import('#lib/client/types').QueryResult>;
     ListResources(): Promise<import('#lib/client/types').ResourceInventory>;
     ListFiles(request: import('#lib/client/types').FileListRequest): Promise<import('#lib/client/types').FileEntry[]>;
@@ -21,6 +23,9 @@ declare global {
     StartPublication(request: import('#lib/client/types').PublicationRequest): Promise<import('#lib/client/types').Operation>;
     GetOperation(id: string): Promise<import('#lib/client/types').Operation>;
     CancelOperation(id: string): Promise<import('#lib/client/types').Operation>;
+    ListOperations(): Promise<import('#lib/client/types').Operation[]>;
+    ListCapabilities(context: import('#lib/client/types').ResourceContext): Promise<import('#lib/client/types').Capability[]>;
+    OpenExternalURL(url: string, context: import('#lib/client/types').ResourceContext): Promise<void>;
     ListLogs(context: import('#lib/client/types').ResourceContext): Promise<import('#lib/client/types').LogEntry[]>;
     GetMetrics(request: import('#lib/client/types').MetricsRequest): Promise<import('#lib/client/types').MetricSeries>;
     GetCosts(context: import('#lib/client/types').ResourceContext): Promise<import('#lib/client/types').CostSummary>;

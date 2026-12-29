@@ -8,17 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-<<<<<<< HEAD
-	"net/http"
-	"net/url"
-	"path"
-=======
 	"net"
 	"net/http"
 	"net/url"
 	"path"
 	"regexp"
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	"strings"
 	"time"
 
@@ -41,36 +35,8 @@ type destinoKudu struct {
 	Token   string
 }
 
-<<<<<<< HEAD
-=======
-type cloudAzure struct {
-	Nombre              string
-	ScmSuffix           string
-	ResourceManagerBase string
-}
-
-var cloudsAzure = map[string]cloudAzure{
-	"azurecloud": {
-		Nombre: "AzureCloud", ScmSuffix: "azurewebsites.net",
-		ResourceManagerBase: "https://management.azure.com/",
-	},
-	"azurechinacloud": {
-		Nombre: "AzureChinaCloud", ScmSuffix: "chinacloudsites.cn",
-		ResourceManagerBase: "https://management.chinacloudapi.cn/",
-	},
-	"azureusgovernment": {
-		Nombre: "AzureUSGovernment", ScmSuffix: "azurewebsites.us",
-		ResourceManagerBase: "https://management.usgovcloudapi.net/",
-	},
-	"azuregermancloud": {
-		Nombre: "AzureGermanCloud", ScmSuffix: "azurewebsites.de",
-		ResourceManagerBase: "https://management.microsoftazure.de/",
-	},
-}
-
 var nombreDNS = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 type Kudu struct {
 	cliente  *http.Client
 	runner   *Runner
@@ -95,22 +61,43 @@ func (k *Kudu) resolverReal(ctx context.Context, contexto models.ContextoAzure) 
 	if err := contexto.Validar(); err != nil {
 		return destinoKudu{}, err
 	}
-<<<<<<< HEAD
-	partes := strings.Split(strings.Trim(contexto.RecursoID, "/"), "/")
-	nombre, ranura := "", ""
-	for i, parte := range partes {
-		switch {
-		case strings.EqualFold(parte, "sites") && i+1 < len(partes):
-			nombre = partes[i+1]
-		case strings.EqualFold(parte, "slots") && i+1 < len(partes):
-			ranura = partes[i+1]
-		}
+	familia, err := ClasificarContexto(contexto)
+	if err != nil || (familia != "appservice" && familia != "functions") {
+		return destinoKudu{}, models.NuevoError(
+			"kudu_no_admitido",
+			"Este tipo de recurso no expone un endpoint Kudu compatible.",
+			err,
+			false,
+		)
 	}
-	if nombre == "" {
-		return destinoKudu{}, models.NuevoError("recurso_incompleto", "Selecciona una aplicación de App Service.", nil, false)
+	cloud, err := nubeActiva(ctx, k.runner)
+	if err != nil {
+		return destinoKudu{}, err
 	}
+	host, err := k.hostKuduAzure(ctx, contexto, familia, cloud)
+	if err != nil {
+		return destinoKudu{}, err
+	}
+	token, err := k.runner.Token(ctx, contexto.SuscripcionID, cloud.ResourceManagerBase)
+	if err != nil {
+		return destinoKudu{}, err
+	}
+	return destinoKudu{BaseURL: "https://" + host, Token: token}, nil
+}
+
+func (k *Kudu) hostKuduAzure(
+	ctx context.Context,
+	contexto models.ContextoAzure,
+	familia string,
+	cloud cloudAzure,
+) (string, error) {
+	comando := "webapp"
+	if familia == "functions" {
+		comando = "functionapp"
+	}
+	nombre, ranura := nombreApp(contexto.RecursoID), ranuraApp(contexto.RecursoID)
 	args := []string{
-		"webapp", "show",
+		comando, "show",
 		"--subscription", contexto.SuscripcionID,
 		"--resource-group", contexto.Grupo,
 		"--name", nombre,
@@ -120,83 +107,118 @@ func (k *Kudu) resolverReal(ctx context.Context, contexto models.ContextoAzure) 
 		args = append(args, "--slot", ranura)
 	}
 	var sitio struct {
-		DefaultHostName string   `json:"defaultHostName"`
-		EnabledHosts    []string `json:"enabledHostNames"`
-		RepositorySite  string   `json:"repositorySiteName"`
+		ScmHostName        string   `json:"scmHostName"`
+		ScmURI             string   `json:"scmUri"`
+		RepositorySiteName string   `json:"repositorySiteName"`
+		DefaultHostName    string   `json:"defaultHostName"`
+		EnabledHostNames   []string `json:"enabledHostNames"`
+		HostNames          []string `json:"hostNames"`
+		HostNameSSLStates  []struct {
+			Name string `json:"name"`
+		} `json:"hostNameSslStates"`
+		Properties *struct {
+			ScmHostName        string   `json:"scmHostName"`
+			ScmURI             string   `json:"scmUri"`
+			RepositorySiteName string   `json:"repositorySiteName"`
+			DefaultHostName    string   `json:"defaultHostName"`
+			EnabledHostNames   []string `json:"enabledHostNames"`
+			HostNames          []string `json:"hostNames"`
+		} `json:"properties"`
 	}
 	if err := k.runner.JSON(ctx, args, &sitio); err != nil {
-		return destinoKudu{}, err
+		return "", err
 	}
-	host := ""
-	for _, candidato := range sitio.EnabledHosts {
-		if strings.Contains(strings.ToLower(candidato), ".scm.") {
-			host = candidato
-			break
+	esperado := nombre
+	if ranura != "" {
+		esperado += "-" + ranura
+	}
+	esperado = strings.ToLower(esperado)
+	candidatos := []string{
+		sitio.ScmHostName, sitio.ScmURI, sitio.DefaultHostName,
+	}
+	candidatos = append(candidatos, sitio.EnabledHostNames...)
+	candidatos = append(candidatos, sitio.HostNames...)
+	for _, estado := range sitio.HostNameSSLStates {
+		candidatos = append(candidatos, estado.Name)
+	}
+	repositorio := sitio.RepositorySiteName
+	if sitio.Properties != nil {
+		candidatos = append(candidatos,
+			sitio.Properties.ScmHostName,
+			sitio.Properties.ScmURI,
+			sitio.Properties.DefaultHostName,
+		)
+		candidatos = append(candidatos, sitio.Properties.EnabledHostNames...)
+		candidatos = append(candidatos, sitio.Properties.HostNames...)
+		if repositorio == "" {
+			repositorio = sitio.Properties.RepositorySiteName
 		}
 	}
-	if host == "" && sitio.RepositorySite != "" {
-		host = sitio.RepositorySite
-		if !strings.Contains(host, ".") {
-			host += ".scm.azurewebsites.net"
+	encontroSCM := false
+	for _, candidato := range candidatos {
+		host, contieneSCM, err := normalizarHostSCM(candidato)
+		if err != nil {
+			return "", err
 		}
+		if !contieneSCM {
+			continue
+		}
+		encontroSCM = true
+		if !validarHostSCMCloud(host, esperado, cloud) {
+			return "", models.NuevoError(
+				"kudu_host_no_admitido",
+				"Azure devolvió un host SCM que no coincide con el recurso ni con la allowlist de la nube activa.",
+				fmt.Errorf("host SCM %q, recurso %q", host, esperado),
+				false,
+			)
+		}
+		return host, nil
 	}
-	if host == "" {
-		base := sitio.DefaultHostName
-		partes := strings.SplitN(base, ".", 2)
-		if len(partes) != 2 {
-			return destinoKudu{}, models.NuevoError(
-				"kudu_host_no_disponible",
-				"Azure no informó el host de administración del sitio.",
+	if encontroSCM {
+		return "", models.NuevoError(
+			"kudu_host_no_admitido",
+			"No fue posible validar el host SCM indicado por Azure.",
+			nil,
+			false,
+		)
+	}
+	if repositorio != "" {
+		repositorio = strings.ToLower(strings.TrimSpace(repositorio))
+		if !strings.EqualFold(repositorio, esperado) {
+			return "", models.NuevoError(
+				"kudu_host_incoherente",
+				"El nombre SCM comunicado por Azure no coincide con el sitio y la ranura preparados.",
 				nil,
 				false,
 			)
 		}
-		host = partes[0] + ".scm." + partes[1]
+		host := repositorio + ".scm." + cloud.ScmSuffix
+		if validarHostSCMCloud(host, esperado, cloud) {
+			return host, nil
+		}
 	}
-	base := "https://" + strings.TrimSuffix(host, "/")
-	token, err := k.runner.Token(ctx, contexto.SuscripcionID, "https://management.azure.com/")
-	if err != nil {
-		return destinoKudu{}, err
+	return hostKuduARM(contexto.RecursoID, cloud)
+}
+
+func normalizarHostSCM(raw string) (string, bool, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", false, nil
 	}
-	return destinoKudu{BaseURL: base, Token: token}, nil
-=======
-	var nube struct {
-		Name      string `json:"name"`
-		Endpoints struct {
-			ResourceManager string `json:"resourceManager"`
-		} `json:"endpoints"`
+	if strings.Contains(raw, "://") {
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme != "https" || u.User != nil || u.Host == "" || u.Port() != "" {
+			return "", true, models.NuevoError(
+				"kudu_host_no_admitido",
+				"Azure devolvió una dirección SCM que no es un endpoint HTTPS estándar.",
+				err,
+				false,
+			)
+		}
+		raw = u.Hostname()
 	}
-	if err := k.runner.JSON(ctx, []string{"cloud", "show", "--output", "json", "--only-show-errors"}, &nube); err != nil {
-		return destinoKudu{}, err
-	}
-	cloud, ok := cloudsAzure[strings.ToLower(strings.TrimSpace(nube.Name))]
-	if !ok {
-		return destinoKudu{}, models.NuevoError(
-			"kudu_cloud_no_admitido",
-			"La nube activa de Azure no tiene un host Kudu oficial permitido por OpenAz Manager.",
-			nil,
-			false,
-		)
-	}
-	manager := strings.TrimSuffix(strings.TrimSpace(nube.Endpoints.ResourceManager), "/") + "/"
-	if !strings.EqualFold(manager, cloud.ResourceManagerBase) {
-		return destinoKudu{}, models.NuevoError(
-			"kudu_cloud_incoherente",
-			"La configuración de Azure no coincide con el endpoint oficial del cloud activo.",
-			nil,
-			false,
-		)
-	}
-	host, err := hostKuduARM(contexto.RecursoID, cloud)
-	if err != nil {
-		return destinoKudu{}, err
-	}
-	token, err := k.runner.Token(ctx, contexto.SuscripcionID, cloud.ResourceManagerBase)
-	if err != nil {
-		return destinoKudu{}, err
-	}
-	return destinoKudu{BaseURL: "https://" + host, Token: token}, nil
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
+	host := strings.ToLower(strings.TrimSuffix(raw, "."))
+	return host, strings.Contains(host, ".scm."), nil
 }
 
 func (k *Kudu) Listar(ctx context.Context, contexto models.ContextoAzure, ruta string) ([]EntradaKudu, error) {
@@ -400,11 +422,8 @@ func (k *Kudu) peticion(ctx context.Context, metodo, endpoint, token string, cue
 	req.Header.Set("User-Agent", "OpenAz-Manager/0.1")
 	if etag != "" {
 		req.Header.Set("If-Match", `"`+strings.Trim(etag, "\"")+`"`)
-<<<<<<< HEAD
-=======
 	} else if metodo == http.MethodPut {
 		req.Header.Set("If-None-Match", "*")
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	}
 	res, err := k.cliente.Do(req)
 	if err != nil {
@@ -415,9 +434,6 @@ func (k *Kudu) peticion(ctx context.Context, metodo, endpoint, token string, cue
 
 func urlKudu(base, ruta string, directorio bool) (string, error) {
 	baseURL, err := url.Parse(base)
-<<<<<<< HEAD
-	if err != nil || baseURL.Scheme != "https" && baseURL.Hostname() != "127.0.0.1" {
-=======
 	if err != nil || baseURL.User != nil {
 		return "", models.NuevoError("kudu_url", "La dirección de Kudu no es válida.", nil, false)
 	}
@@ -425,7 +441,6 @@ func urlKudu(base, ruta string, directorio bool) (string, error) {
 	loopback := (baseURL.Scheme == "http" && net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback())
 	oficial := baseURL.Scheme == "https" && baseURL.Port() == "" && hostKuduOficial(host)
 	if !loopback && !oficial {
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		return "", models.NuevoError("kudu_url", "La dirección de Kudu no usa HTTPS.", nil, false)
 	}
 	ruta, err = rutaRemotaSegura(ruta)
@@ -441,8 +456,6 @@ func urlKudu(base, ruta string, directorio bool) (string, error) {
 	return baseURL.String(), nil
 }
 
-<<<<<<< HEAD
-=======
 func hostKuduARM(id string, cloud cloudAzure) (string, error) {
 	partes := strings.Split(strings.Trim(id, "/"), "/")
 	indiceProvider := -1
@@ -492,7 +505,7 @@ func hostKuduARM(id string, cloud cloudAzure) (string, error) {
 		)
 	}
 	host := etiqueta + ".scm." + cloud.ScmSuffix
-	if !hostKuduOficial(host) {
+	if !validarHostSCMCloud(host, etiqueta, cloud) {
 		return "", models.NuevoError(
 			"kudu_host_invalido",
 			"El host Kudu calculado no pertenece a un dominio oficial del cloud activo.",
@@ -505,32 +518,19 @@ func hostKuduARM(id string, cloud cloudAzure) (string, error) {
 
 func hostKuduOficial(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
-	etiqueta := ""
-	sufijo := ""
+	indice := strings.Index(host, ".scm.")
+	if indice <= 0 {
+		return false
+	}
+	etiqueta := host[:indice]
 	for _, cloud := range cloudsAzure {
-		marca := ".scm." + cloud.ScmSuffix
-		if strings.HasSuffix(host, marca) {
-			etiqueta, sufijo = strings.TrimSuffix(host, marca), cloud.ScmSuffix
-			break
+		if validarHostSCMCloud(host, etiqueta, cloud) {
+			return true
 		}
 	}
-	if etiqueta == "" || suffixHostValido(sufijo) == false ||
-		strings.Contains(etiqueta, ".") || !nombreDNS.MatchString(etiqueta) {
-		return false
-	}
-	return true
+	return false
 }
 
-func suffixHostValido(sufijo string) bool {
-	switch sufijo {
-	case "azurewebsites.net", "chinacloudsites.cn", "azurewebsites.us", "azurewebsites.de":
-		return true
-	default:
-		return false
-	}
-}
-
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 func rutaRemotaSegura(ruta string) (string, error) {
 	ruta = strings.ReplaceAll(ruta, "\\", "/")
 	if ruta == "" {

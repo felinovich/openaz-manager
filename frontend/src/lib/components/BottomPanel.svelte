@@ -65,7 +65,7 @@
         {#if $appState.transfers.length}
           <div class="transfer-table">
             {#each $appState.transfers as transfer}
-              <div class="transfer-row"><Icon name={transfer.state === 'completado' ? 'check' : 'sync'} size={18} /><strong>{transfer.name}</strong><span>{transfer.direction === 'subida' ? 'Equipo local → Servidor Azure' : 'Servidor Azure → Equipo local'}</span><small>{formatSize(transfer.size)}</small><div class="progress"><i style={`width:${transfer.progress}%`}></i></div><span class:success={transfer.state === 'completado'}>{transfer.state}</span></div>
+              <div class="transfer-row"><Icon name={transfer.state === 'completado' ? 'check' : 'sync'} size={18} /><strong>{transfer.name}</strong><span>{transfer.direction === 'subida' ? 'Equipo local → Servidor Azure' : 'Servidor Azure → Equipo local'}</span><small>{formatSize(transfer.size)}</small><div class:indeterminate={transfer.progress === undefined} class="progress">{#if transfer.progress !== undefined}<i style={`width:${transfer.progress}%`}></i>{:else if transfer.state === 'en curso' || transfer.state === 'preparando'}<i></i>{/if}</div><span class:success={transfer.state === 'completado'}>{transfer.state}</span></div>
             {/each}
           </div>
         {:else}
@@ -100,11 +100,11 @@
           {#if $appState.operations.length}
             {#each $appState.operations as operation}
               <button type="button" class="operation-row" onclick={() => { dispatch({ type: 'set-active-operation', id: operation.id }); dispatch({ type: 'open-dialog', dialog: 'progress' }); }}>
-                <Icon name={operation.state === 'completed' ? 'check' : operation.state === 'failed' ? 'error' : 'sync'} size={18} /><span>{operation.kind} · {operation.target}</span><StatusChip tone={operation.state === 'completed' ? 'success' : operation.state === 'failed' ? 'danger' : 'info'} text={operation.message} /><time>{operation.startedAt.slice(11, 16)}</time>
+                <Icon name={operation.state === 'completed' ? 'check' : operation.state === 'failed' ? 'error' : operation.state === 'unknown' ? 'warning' : 'sync'} size={18} /><span>{operation.kind} · {operation.target}</span><StatusChip tone={operation.state === 'completed' ? 'success' : operation.state === 'failed' ? 'danger' : operation.state === 'unknown' ? 'warning' : 'info'} text={operation.state === 'unknown' ? 'Estado incierto · no relanzado' : operation.message} /><time>{operation.startedAt.slice(11, 16)}</time>
               </button>
             {/each}
           {:else}
-            <div class="panel-empty"><Icon name="info" size={22} /><span>No hay operaciones en curso ni completadas durante esta sesión.</span></div>
+            <div class="panel-empty"><Icon name="info" size={22} /><span>No hay operaciones restauradas ni registradas para este contexto.</span></div>
           {/if}
         </div>
       {/if}
@@ -199,6 +199,14 @@
     display: block;
     height: 100%;
     background: #66b0ff;
+  }
+  .progress.indeterminate i {
+    width: 35%;
+    animation: indeterminate 1.2s ease-in-out infinite;
+  }
+  @keyframes indeterminate {
+    from { transform: translateX(-120%); }
+    to { transform: translateX(300%); }
   }
   .console-lines {
     padding: 12px 26px;

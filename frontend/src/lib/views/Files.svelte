@@ -3,6 +3,7 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte';
   import { appState, dispatch, selectedResource, resourceContext } from '#lib/state/app';
+  import { freezeTransfer, transferSelectionIsCurrent } from '#lib/state/files-transfer';
   import type { FileEntry, OpenAzClient } from '#lib/client/types';
 
   export let client: OpenAzClient;
@@ -20,7 +21,11 @@
   }
 
   async function transfer(direction: 'subida' | 'descarga'): Promise<void> {
-    if (!$selectedResource) return;
+    const resource = $selectedResource;
+    if (!resource) return;
+    const frozenLocalPath = localPath;
+    const frozenRemotePath = remotePath;
+    const frozenRemoteFiles = $appState.remoteFiles.map((entry) => ({ ...entry }));
     const source = direction === 'subida' ? $appState.localFiles : $appState.remoteFiles;
     const selected = direction === 'subida' ? $appState.selectedLocal : $appState.selectedRemote;
     const files = source.filter((file) => selected.includes(file.name));
@@ -29,22 +34,61 @@
       return;
     }
     for (const file of files) {
+      const frozen = freezeTransfer(
+        resource,
+        file,
+        frozenLocalPath,
+        frozenRemotePath,
+        frozenRemoteFiles,
+        direction
+      );
       const id = crypto.randomUUID();
       dispatch({
         type: 'add-transfer',
-        transfer: { id, name: file.name, size: file.size ?? 0, direction, progress: 0, state: 'preparando' }
+        transfer: { id, name: file.name, size: file.size ?? 0, direction, state: 'preparando' }
       });
       try {
-        dispatch({ type: 'set-transfer', id, progress: 5, state: 'en curso' });
+        const targetPath = direction === 'subida'
+          ? `${frozen.remotePath}/${frozen.entry.name}`.replaceAll('//', '/')
+          : `${frozen.localPath}/${frozen.entry.name}`.replaceAll('//', '/');
+        let versionBase = frozen.versionBase;
+        if (direction === 'subida') {
+          const colision = frozenRemoteFiles.find((item) =>
+            item.name === frozen.entry.name ||
+            item.path.replace(/\/+$/, '') === targetPath.replace(/\/+$/, '')
+          );
+          if (colision) {
+            if (!versionBase) {
+              throw new Error('Kudu no informó una ETag para validar la sobrescritura. Actualiza el listado.');
+            }
+            if (!window.confirm(`El archivo remoto «${file.name}» existe. ¿Sobrescribirlo usando la versión ${colision.etag}?`)) {
+              dispatch({ type: 'set-transfer', id, state: 'error' });
+              continue;
+            }
+          }
+        }
+        const productionPhrase = (resource.environment === 'Producción' || resource.environment === 'Sin especificar')
+          ? window.prompt(`Confirma la transferencia en Producción. Escribe: TRANSFERIR ${resource.name}`) ?? ''
+          : '';
+        if (!transferSelectionIsCurrent(frozen, $appState.selectedResourceId)) {
+          dispatch({ type: 'set-transfer', id, state: 'error' });
+          dispatch({
+            type: 'set-message',
+            message: `Se canceló ${direction} de ${frozen.entry.name}: cambió el recurso seleccionado antes de iniciar.`
+          });
+          continue;
+        }
+        dispatch({ type: 'set-transfer', id, state: 'en curso' });
         const operation = await client.runOperation({
           kind: direction === 'subida' ? 'upload' : 'download',
-          context: resourceContext($selectedResource),
+          context: frozen.context,
           payload: {
-            sourcePath: direction === 'subida' ? `${localPath}/${file.name}` : `${remotePath}/${file.name}`,
-            targetPath: direction === 'subida' ? `${remotePath}/${file.name}` : `${localPath}/${file.name}`,
-            productionPhrase: ($selectedResource.environment === 'Producción' || $selectedResource.environment === 'Sin especificar')
-              ? window.prompt(`Confirma la transferencia en Producción. Escribe: TRANSFERIR ${$selectedResource.name}`) ?? ''
-              : ''
+            sourcePath: direction === 'subida'
+              ? `${frozen.localPath}/${frozen.entry.name}`
+              : (frozen.entry.path || `${frozen.remotePath}/${frozen.entry.name}`),
+            targetPath,
+            versionBase,
+            productionPhrase
           }
         });
         dispatch({ type: 'add-operation', operation });
@@ -55,7 +99,7 @@
           dispatch({
             type: 'set-transfer',
             id,
-            progress: estado.progress ?? 0,
+            progress: estado.progress,
             state: 'en curso'
           });
         }
@@ -63,11 +107,11 @@
         dispatch({
           type: 'set-transfer',
           id,
-          progress: estado.progress ?? 0,
+          progress: estado.progress,
           state: estado.state === 'completed' ? 'completado' : 'error'
         });
       } catch (error) {
-        dispatch({ type: 'set-transfer', id, progress: 0, state: 'error' });
+        dispatch({ type: 'set-transfer', id, state: 'error' });
         dispatch({
           type: 'set-error',
           error: {

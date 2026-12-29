@@ -14,12 +14,13 @@
     available?: boolean;
   }
   const families: FamilyOption[] = [
+    { family: 'Grupos de recursos', icon: 'folder', description: 'Contenedor lógico de recursos' },
     { family: 'App Services', icon: 'globe', description: 'Aplicación web, API o sitio estático' },
     { family: 'Functions', icon: 'bolt', description: 'Código por eventos o HTTP' },
     { family: 'Container Apps', icon: 'server', description: 'Contenedor y revisiones' },
-    { family: 'Máquinas virtuales', icon: 'server', description: 'Windows o Linux con red' },
+    { family: 'Máquinas virtuales', icon: 'server', description: 'Linux con clave pública SSH explícita' },
     { family: 'Bases de datos', icon: 'database', description: 'No disponible: falta una entrega segura de contraseña de una sola vez.', available: false },
-    { family: 'Almacenamiento', icon: 'folder', description: 'Blob Storage y Azure Files' },
+    { family: 'Almacenamiento', icon: 'folder', description: 'Cuenta de almacenamiento; sin explorador de datos' },
     { family: 'Redes', icon: 'network', description: 'VNet, IP y seguridad' },
     { family: 'Key Vault', icon: 'key', description: 'Secretos, claves y certificados' }
   ];
@@ -37,11 +38,8 @@
   let databaseCapacity = '2-vcore-general-purpose';
   let vmImage = 'Ubuntu2404';
   let vmSize = 'Standard_B2s';
-<<<<<<< HEAD
-=======
   let vmAdminUser = 'openazadmin';
   let vmSshPublicKey = '';
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
   let redundancy = 'Standard_LRS';
   let addressPrefix = '10.0.0.0/16';
   let reviewed = false;
@@ -53,16 +51,13 @@
     (family !== 'App Services' || (Boolean(plan.trim()) && Boolean(runtime.trim()))) &&
     (family !== 'Functions' || (Boolean(storage.trim()) && Boolean(functionRuntime.trim()))) &&
     (family !== 'Container Apps' || (Boolean(environment.trim()) && Boolean(image.trim()))) &&
-<<<<<<< HEAD
-    (family !== 'Máquinas virtuales' || (Boolean(vmImage.trim()) && Boolean(vmSize.trim()))) &&
-=======
     (family !== 'Máquinas virtuales' || (Boolean(vmImage.trim()) && Boolean(vmSize.trim()) && Boolean(vmAdminUser.trim()) && /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-)/.test(vmSshPublicKey.trim()))) &&
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
-    Boolean(group.trim() && location.trim());
+    Boolean((family === 'Grupos de recursos' || group.trim()) && location.trim());
 
   async function create(): Promise<void> {
     if (!family || !validName || !reviewed || busy || !$appState.environment.subscriptionId) return;
     const types: Partial<Record<ResourceFamily, string>> = {
+      'Grupos de recursos': 'Microsoft.Resources/resourceGroups',
       'App Services': 'Microsoft.Web/sites',
       Functions: 'Microsoft.Web/sites/functionapp',
       'Container Apps': 'Microsoft.App/containerApps',
@@ -75,6 +70,7 @@
       'Key Vault': 'Microsoft.KeyVault/vaults'
     };
     const families: Partial<Record<ResourceFamily, string>> = {
+      'Grupos de recursos': 'grupos',
       'App Services': 'appservice',
       Functions: 'functions',
       'Container Apps': 'containerapps',
@@ -87,13 +83,18 @@
     const type = types[family];
     const adapter = families[family];
     if (!type || !adapter) return;
+    const targetGroup = family === 'Grupos de recursos' ? name : group;
     const context: ResourceContext = {
       account: $appState.environment.account ?? '',
       tenant: $appState.environment.tenant ?? '',
       subscription: $appState.environment.subscription ?? '',
       subscriptionId: $appState.environment.subscriptionId,
-      resourceGroup: group,
-      resourceId: `/subscriptions/${$appState.environment.subscriptionId}/resourceGroups/${group}/providers/${type}/${name}`,
+      resourceGroup: targetGroup,
+      resourceId: family === 'Grupos de recursos'
+        ? `/subscriptions/${$appState.environment.subscriptionId}/resourceGroups/${name}`
+        : `/subscriptions/${$appState.environment.subscriptionId}/resourceGroups/${group}/providers/${type}/${name}`,
+      resourceType: type,
+      resourceKind: family === 'Functions' ? 'functionapp' : family === 'App Services' ? 'app' : undefined,
       environment: $appState.resources[0]?.environment ?? 'Sin especificar'
     };
     const payload: Record<string, string | number | boolean> = {
@@ -106,14 +107,10 @@
     if (family === 'Functions') Object.assign(payload, { 'storage-account': storage, runtime: functionRuntime });
     if (family === 'Container Apps') Object.assign(payload, { environment, image });
     if (family === 'Bases de datos') Object.assign(payload, { engine: databaseEngine, capacity: databaseCapacity });
-<<<<<<< HEAD
-    if (family === 'Máquinas virtuales') Object.assign(payload, { image: vmImage, size: vmSize });
-=======
     if (family === 'Máquinas virtuales') Object.assign(payload, {
       image: vmImage, size: vmSize, 'admin-username': vmAdminUser,
       'ssh-key-values': vmSshPublicKey
     });
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
     if (family === 'Almacenamiento') Object.assign(payload, { sku: redundancy });
     if (family === 'Redes') Object.assign(payload, { 'address-prefix': addressPrefix });
     busy = true;
@@ -150,7 +147,7 @@
       <button class="text-button" type="button" onclick={() => family = null}><Icon name="chevron-right" size={16} /> Cambiar familia</button>
       <div class="form-grid">
         <label class="full">Nombre<input data-autofocus bind:value={name} aria-describedby="name-hint" placeholder="nombre-del-recurso" /> <small id="name-hint" class:error={!validName && name.length > 0}>Entre 3 y 50 caracteres: minúsculas, números y guiones.</small></label>
-        <label>Grupo de recursos<input bind:value={group} placeholder="rg-existente" /></label>
+        {#if family !== 'Grupos de recursos'}<label>Grupo de recursos<input bind:value={group} placeholder="rg-existente" /></label>{/if}
         <label>Región<input bind:value={location} placeholder="westeurope" /></label>
         <label>Cuenta<input disabled value={$appState.environment.account ?? 'Sin sesión'} /></label>
         <label>Suscripción<input disabled value={$appState.environment.subscription ?? 'Sin suscripción'} /></label>
@@ -164,17 +161,13 @@
       {:else if family === 'Container Apps'}
         <div class="form-grid"><label>Entorno existente<input bind:value={environment} placeholder="Nombre del entorno" required /></label><label>Imagen<input bind:value={image} placeholder="registro/imagen:etiqueta" required /></label></div>
       {:else if family === 'Máquinas virtuales'}
-<<<<<<< HEAD
-        <div class="form-grid"><label>Imagen<select bind:value={vmImage}><option value="Ubuntu2404">Ubuntu 24.04 LTS</option><option value="Ubuntu2204">Ubuntu 22.04 LTS</option></select></label><label>Tamaño<select bind:value={vmSize}><option>Standard_B2s</option><option>Standard_D2s_v5</option></select></label></div>
-=======
         <div class="form-grid"><label>Imagen<select bind:value={vmImage}><option value="Ubuntu2404">Ubuntu 24.04 LTS</option><option value="Ubuntu2204">Ubuntu 22.04 LTS</option></select></label><label>Tamaño<select bind:value={vmSize}><option>Standard_B2s</option><option>Standard_D2s_v5</option></select></label><label>Usuario administrador<input bind:value={vmAdminUser} autocomplete="username" required /></label><label>Clave pública SSH<textarea bind:value={vmSshPublicKey} placeholder="ssh-ed25519 AAAA… nombre" required></textarea><small>Solo se acepta una clave pública proporcionada explícitamente. OpenAz no genera ni conserva claves privadas.</small></label></div>
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
       {:else if family === 'Almacenamiento'}
         <div class="form-grid"><label>SKU<select bind:value={redundancy}><option>Standard_LRS</option><option>Standard_ZRS</option><option>Standard_GRS</option></select></label><label>Acceso<select><option>Privado por defecto; ajustar después</option></select></label></div>
       {:else if family === 'Redes'}
         <div class="form-grid"><label>Prefijo de direcciones<input bind:value={addressPrefix} placeholder="10.0.0.0/16" /></label><label>Región<input bind:value={location} /></label></div>
       {/if}
-      <div class="impact-card"><Icon name="info" size={22} /><div><strong>Resumen de impacto</strong><p>Se preparará 1 recurso {family} en {group}, suscripción «{$appState.environment.subscription}». Antes de crear se volverá a comprobar permisos, región, plan y costo estimado.</p></div></div>
+      <div class="impact-card"><Icon name="info" size={22} /><div><strong>Resumen de impacto</strong><p>Se preparará 1 recurso {family} en {family === 'Grupos de recursos' ? name : group}, suscripción «{$appState.environment.subscription}». Antes de crear se volverá a comprobar contexto y permisos; el costo no se confirma antes de Azure.</p></div></div>
       <label class="checkbox-row"><input type="checkbox" bind:checked={reviewed} /> He revisado cuenta, suscripción, grupo, nombre, región y entorno.</label>
       <label>Confirmación reforzada<input bind:value={confirmationPhrase} placeholder={expectedPhrase} /><small>La creación del recurso no tiene aún un entorno de Azure clasificable.</small></label>
     </div>

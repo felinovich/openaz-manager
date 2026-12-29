@@ -4,30 +4,102 @@
   import Icon from './Icon.svelte';
   import StatusChip from './StatusChip.svelte';
   import { appState, dispatch, selectedResource, resourceContext, type MainTab } from '#lib/state/app';
-  import type { OpenAzClient, OperationKind } from '#lib/client/types';
+  import { capabilityRequest, capabilityResponseIsCurrent } from '#lib/state/capabilities';
+  import type { Capability, OpenAzClient, OperationKind } from '#lib/client/types';
 
   export let client: OpenAzClient;
-  const tabs: MainTab[] = ['Resumen', 'Archivos', 'Configuración', 'Publicaciones', 'Registros', 'Métricas', 'Costos'];
+  const tabCapabilities: Array<[MainTab, string]> = [
+    ['Resumen', 'view-summary'],
+    ['Archivos', 'view-files'],
+    ['Configuración', 'view-config'],
+    ['Publicaciones', 'view-publications'],
+    ['Registros', 'view-logs'],
+    ['Métricas', 'view-metrics'],
+    ['Costos', 'view-costs']
+  ];
+  let capabilities: Capability[] = [];
+  let capabilitiesResourceId = '';
+  let loadingCapabilities = false;
+  let capabilitiesGeneration = 0;
+  $: if ($selectedResource) {
+    const identity = `${$selectedResource.id}\n${$selectedResource.type}\n${$selectedResource.runtime ?? ''}`;
+    if (identity !== capabilitiesResourceId) {
+      capabilitiesResourceId = identity;
+      capabilities = [];
+      void loadCapabilities();
+    }
+  } else if (capabilitiesResourceId) {
+    capabilitiesResourceId = '';
+    capabilities = [];
+    capabilitiesGeneration += 1;
+    loadingCapabilities = false;
+  }
+  $: tabs = tabCapabilities
+    .filter(([, capability]) => has(capability))
+    .map(([tab]) => tab);
+  $: if (!loadingCapabilities && tabs.length && !tabs.includes($appState.mainTab)) {
+    dispatch({ type: 'select-tab', tab: tabs[0] });
+  }
+  $: moreCapabilities = capabilities.filter((capability) =>
+    capability.escritura &&
+    !['start', 'stop', 'restart', 'refresh', 'deploy', 'create'].includes(capability.accion)
+  );
+
+  function has(action: string): boolean {
+    return capabilities.some((capability) => capability.accion === action && capability.disponible);
+  }
+
+  async function loadCapabilities(): Promise<void> {
+    const resource = $selectedResource;
+    if (!resource) return;
+    const request = capabilityRequest(resource, ++capabilitiesGeneration);
+    loadingCapabilities = true;
+    try {
+      const response = await client.listCapabilities(resourceContext(resource));
+      if (!capabilityResponseIsCurrent(request, capabilitiesGeneration, $selectedResource)) return;
+      capabilities = response;
+    } catch (error) {
+      if (!capabilityResponseIsCurrent(request, capabilitiesGeneration, $selectedResource)) return;
+      capabilities = [];
+      dispatch({
+        type: 'set-error',
+        error: {
+          code: 'CAPACIDADES_NO_DISPONIBLES',
+          message: 'No se pudieron determinar las capacidades admitidas del recurso.',
+          detail: error instanceof Error ? error.message : String(error)
+        }
+      });
+    } finally {
+      if (request.generation === capabilitiesGeneration) loadingCapabilities = false;
+    }
+  }
 
   async function run(kind: OperationKind): Promise<void> {
     if (!$selectedResource) return;
     dispatch({ type: 'set-loading', loading: true });
     try {
-      const reinforced = $selectedResource.environment === 'Producción' || $selectedResource.environment === 'Sin especificar';
-      const phrase = reinforced
-        ? window.prompt(`Confirma la acción en el destino. Escribe: CONFIRMAR ${$selectedResource.name}`) ?? ''
-        : '';
-      if (reinforced && phrase !== `CONFIRMAR ${$selectedResource.name}`) {
+      const reinforced = kind !== 'refresh' &&
+        ($selectedResource.environment === 'Producción' || $selectedResource.environment === 'Sin especificar');
+      const expected = kind === 'delete' && $selectedResource.family === 'Grupos de recursos'
+        ? $selectedResource.name
+        : `CONFIRMAR ${$selectedResource.name}`;
+      const phrase = reinforced ? window.prompt(`Confirma la acción en el destino. Escribe: ${expected}`) ?? '' : '';
+      if (reinforced && phrase !== expected) {
         dispatch({ type: 'set-message', message: 'La acción no se inició porque faltó la confirmación reforzada.' });
         return;
       }
       const operation = await client.runOperation({
         kind,
         context: resourceContext($selectedResource),
-        payload: phrase ? { productionPhrase: phrase } : undefined
+        payload: phrase
+          ? kind === 'delete' && $selectedResource.family === 'Grupos de recursos'
+            ? { confirmationPhrase: phrase }
+            : { productionPhrase: phrase }
+          : undefined
       });
       dispatch({ type: 'add-operation', operation });
       dispatch({ type: 'select-panel', tab: 'Operaciones' });
+      if (operation.resource) dispatch({ type: 'replace-resource', resource: operation.resource });
       let current = operation;
       while (current.state === 'queued' || current.state === 'running') {
         await new Promise((resolve) => window.setTimeout(resolve, 500));
@@ -35,17 +107,15 @@
         dispatch({ type: 'replace-operation', operation: current });
       }
       if (current.state === 'completed') {
-<<<<<<< HEAD
-        const resources = await client.listResources();
-        dispatch({ type: 'environment-loaded', environment: $appState.environment, resources });
-=======
+        if (current.resource) {
+          dispatch({ type: 'replace-resource', resource: current.resource });
+        }
         const inventory = await client.listResources();
         const resources = inventory.resources;
         dispatch({ type: 'environment-loaded', environment: $appState.environment, resources });
         if (inventory.warnings.length > 0) {
           dispatch({ type: 'set-message', message: `Inventario parcial: ${inventory.warnings.map((warning) => warning.mensaje).join(' ')}` });
         }
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
       }
       dispatch({ type: 'set-message', message: current.message });
     } catch (error) {
@@ -54,26 +124,49 @@
       dispatch({ type: 'set-loading', loading: false });
     }
   }
+
+  async function openExternal(rawURL: string): Promise<void> {
+    if (!$selectedResource) return;
+    try {
+      await client.openExternalURL(rawURL, resourceContext($selectedResource));
+    } catch (error) {
+      dispatch({
+        type: 'set-error',
+        error: {
+          code: 'ENLACE_EXTERNO_BLOQUEADO',
+          message: 'No se pudo abrir este enlace externo.',
+          detail: error instanceof Error ? error.message : String(error)
+        }
+      });
+    }
+  }
 </script>
 
 {#if $selectedResource}
   <section class="resource-header">
     <div class="breadcrumb"><span>{$selectedResource.subscription}</span><span>/</span><span>{$selectedResource.family}</span><span>/</span><strong>{$selectedResource.name}</strong></div>
     <div class="resource-title-row">
-<<<<<<< HEAD
-      <div class="resource-title"><span class="resource-globe"><Icon name="globe" size={34} strokeWidth={2} /></span><h1>{$selectedResource.name}</h1><StatusChip tone={$selectedResource.state === 'running' ? 'success' : 'neutral'} text={$selectedResource.state === 'running' ? 'En ejecución' : 'Detenido'} /><StatusChip tone={$selectedResource.environment === 'Producción' ? 'warning' : 'info'} text={$selectedResource.environment} /></div>
-=======
       <div class="resource-title"><span class="resource-globe"><Icon name="globe" size={34} strokeWidth={2} /></span><h1>{$selectedResource.name}</h1><StatusChip tone={$selectedResource.state === 'running' ? 'success' : $selectedResource.state === 'degraded' ? 'warning' : 'neutral'} text={$selectedResource.state === 'running' ? 'En ejecución' : $selectedResource.state === 'stopped' ? 'Detenido' : $selectedResource.state === 'degraded' ? 'Degradado' : 'Estado desconocido'} /><StatusChip tone={$selectedResource.environment === 'Producción' ? 'warning' : 'info'} text={$selectedResource.environment} /></div>
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
-      <div class="publish-actions"><button class="button primary" type="button" onclick={() => { dispatch({ type: 'set-publication-profile', profile: null }); dispatch({ type: 'open-dialog', dialog: 'publish' }); }}><Icon name="upload" size={18} /> Publicar</button><button class="button primary split" type="button" aria-label="Opciones de publicación" onclick={() => dispatch({ type: 'select-tab', tab: 'Publicaciones' })}><Icon name="chevron-down" size={17} /></button></div>
+      {#if has('deploy')}<div class="publish-actions"><button class="button primary" type="button" onclick={() => { dispatch({ type: 'set-publication-profile', profile: null }); dispatch({ type: 'open-dialog', dialog: 'publish' }); }}><Icon name="upload" size={18} /> Publicar</button><button class="button primary split" type="button" aria-label="Opciones de publicación" onclick={() => dispatch({ type: 'select-tab', tab: 'Publicaciones' })}><Icon name="chevron-down" size={17} /></button></div>{/if}
     </div>
     <div class="resource-actions">
-      {#if $selectedResource.url}<a class="button" href={$selectedResource.url} target="_blank" rel="noreferrer"><Icon name="external" size={18} /> Abrir sitio</a>{/if}
-      <button class="button" type="button" disabled={$selectedResource.state === 'running' || $appState.loading} onclick={() => run('start')}><Icon name="play" size={17} /> Iniciar</button>
-      <button class="button" type="button" disabled={$selectedResource.state !== 'running' || $appState.loading} onclick={() => run('stop')}><Icon name="stop" size={17} /> Detener</button>
-      <button class="button" type="button" disabled={$appState.loading} onclick={() => run('restart')}><Icon name="refresh" size={18} /> Reiniciar</button>
+      {#if $selectedResource.url && has('deploy')}<button class="button" type="button" onclick={() => $selectedResource && openExternal($selectedResource.url ?? '')}><Icon name="external" size={18} /> Abrir sitio</button>{/if}
+      {#if has('start')}<button class="button" type="button" disabled={$selectedResource.state === 'running' || $appState.loading} onclick={() => run('start')}><Icon name="play" size={17} /> Iniciar</button>{/if}
+      {#if has('stop')}<button class="button" type="button" disabled={$selectedResource.state !== 'running' || $appState.loading} onclick={() => run('stop')}><Icon name="stop" size={17} /> Detener</button>{/if}
+      {#if has('restart')}<button class="button" type="button" disabled={$appState.loading} onclick={() => run('restart')}><Icon name="refresh" size={18} /> Reiniciar</button>{/if}
       <button class="button" type="button" onclick={() => run('refresh')}><Icon name="sync" size={18} /> Actualizar</button>
-      <a class="button" href={`https://portal.azure.com/#@${$selectedResource.tenant}/resource${$selectedResource.id}`} target="_blank" rel="noreferrer"><Icon name="external" size={18} /> Abrir en Azure Portal</a>
+      <button class="button" type="button" onclick={() => $selectedResource && openExternal(`https://portal.azure.com/#@${$selectedResource.tenant}/resource${$selectedResource.id}`)}><Icon name="external" size={18} /> Abrir en Azure Portal</button>
+      {#if moreCapabilities.length}
+        <details class="more-actions"><summary class="button">Más acciones</summary><div>
+          {#each moreCapabilities as capability}
+            {#if capability.accion === 'delete' && capability.disponible}
+              <button class="danger" type="button" onclick={() => run('delete')}>{capability.nombre}</button>
+            {:else}
+              <button type="button" disabled title={capability.razon || 'La interfaz todavía no ofrece un formulario seguro para esta operación.'}>{capability.nombre}<small>{capability.razon || 'Sin formulario expuesto en esta versión.'}</small></button>
+            {/if}
+          {/each}
+        </div></details>
+      {/if}
     </div>
     <nav class="resource-tabs" role="tablist" aria-label="Pestañas del recurso">
       {#each tabs as tab}<button role="tab" aria-selected={$appState.mainTab === tab} class:active={$appState.mainTab === tab} type="button" onclick={() => dispatch({ type: 'select-tab', tab })}>{tab}</button>{/each}
@@ -144,6 +237,42 @@
     align-items: center;
     gap: 6px;
     margin: 13px 0 11px;
+  }
+  .more-actions {
+    position: relative;
+  }
+  .more-actions summary {
+    cursor: pointer;
+    list-style: none;
+  }
+  .more-actions > div {
+    position: absolute;
+    z-index: 20;
+    right: 0;
+    width: 290px;
+    display: grid;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: 0 10px 30px rgb(15 23 42 / 0.2);
+  }
+  .more-actions > div button {
+    display: grid;
+    gap: 2px;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+  }
+  .more-actions > div button:disabled {
+    color: var(--muted);
+  }
+  .more-actions small {
+    font-size: 11px;
   }
   .resource-tabs {
     display: flex;

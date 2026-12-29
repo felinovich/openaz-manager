@@ -9,6 +9,7 @@
   export let client: OpenAzClient;
 
   const iconByFamily: Record<ResourceFamily, string> = {
+    'Grupos de recursos': 'folder',
     'App Services': 'globe',
     Functions: 'bolt',
     'Container Apps': 'server',
@@ -21,6 +22,7 @@
   };
 
   const families: ResourceFamily[] = [
+    'Grupos de recursos',
     'App Services',
     'Functions',
     'Container Apps',
@@ -35,10 +37,6 @@
 
   async function refreshResources(): Promise<void> {
     try {
-<<<<<<< HEAD
-      const resources = await client.listResources();
-      dispatch({ type: 'environment-loaded', environment: $appState.environment, resources });
-=======
       const inventory = await client.listResources();
       const resources = inventory.resources;
       dispatch({ type: 'environment-loaded', environment: $appState.environment, resources });
@@ -48,7 +46,6 @@
           message: `Inventario parcial: ${inventory.warnings.map((warning) => warning.mensaje).join(' ')}`
         });
       }
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
       const selected = resources.find((resource) => resource.id === $appState.selectedResourceId) ?? resources[0];
       if (selected) {
         const [favorites, recent] = await Promise.all([
@@ -151,7 +148,7 @@
                     aria-current={$appState.selectedResourceId === resource.id ? 'page' : undefined}
                     onclick={() => selectResource(resource.id)}
                   >
-                    <span class="status-dot" class:stopped={resource.state === 'stopped'}></span>
+                    <span class="status-dot" class:stopped={resource.state === 'stopped'} class:unknown={resource.state === 'unknown' || resource.state === 'degraded'}></span>
                     <span>{resource.name}</span>
                   </button>
                   <button
@@ -318,6 +315,9 @@
   }
   .status-dot.stopped {
     background: #94a3b8;
+  }
+  .status-dot.unknown {
+    background: #e5a800;
   }
   .favorite-button {
     visibility: hidden;

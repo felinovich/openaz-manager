@@ -18,33 +18,34 @@ export function GetPreference(arg1:string):Promise<string>;
 
 export function ListAppSettings(arg1:models.UIResourceContext):Promise<Array<models.UIAppSetting>>;
 
+export function ListAzureOptions():Promise<models.UIAzureOptions>;
+
+export function ListCapabilities(arg1:models.UIResourceContext):Promise<Array<models.Capacidad>>;
+
 export function ListFavorites(arg1:models.UIResourceContext):Promise<Array<string>>;
 
 export function ListFiles(arg1:models.UIFileListRequest):Promise<Array<models.UIFileEntry>>;
 
 export function ListLogs(arg1:models.UIResourceContext):Promise<Array<models.UILogEntry>>;
 
+export function ListOperations():Promise<Array<models.UIOperation>>;
+
 export function ListPublicationProfiles(arg1:string):Promise<Array<models.PerfilPublicacion>>;
 
 export function ListRecent(arg1:models.UIResourceContext):Promise<Array<string>>;
 
-<<<<<<< HEAD
-export function ListResources():Promise<Array<models.UIResource>>;
-=======
 export function ListResources():Promise<models.UIInventory>;
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 
 export function Login(arg1:boolean):Promise<models.UIEnvironment>;
 
 export function Logout(arg1:string):Promise<void>;
 
+export function OpenExternalURL(arg1:string,arg2:models.UIResourceContext):Promise<void>;
+
 export function RegisterRecent(arg1:models.UIResourceContext):Promise<void>;
 
-<<<<<<< HEAD
-=======
 export function ReviewPublication(arg1:models.UIPublicationRequest):Promise<models.RevisionBuild>;
 
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 export function RunOperation(arg1:models.UIOperationRequest):Promise<models.UIOperation>;
 
 export function RunQuery(arg1:models.UIQueryRequest):Promise<models.UIQueryResult>;
@@ -52,6 +53,8 @@ export function RunQuery(arg1:models.UIQueryRequest):Promise<models.UIQueryResul
 export function SavePublicationProfile(arg1:models.PerfilPublicacion):Promise<void>;
 
 export function SelectProjectDirectory():Promise<string>;
+
+export function SelectSubscription(arg1:string):Promise<models.UIEnvironment>;
 
 export function SetPreference(arg1:string,arg2:string):Promise<void>;
 

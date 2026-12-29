@@ -222,12 +222,12 @@ export class DemoClient {
 
   async listFiles(_request: FileListRequest): Promise<FileEntry[]> {
     return cloneFiles([
-      { name: 'assets', kind: 'folder', modified: '28 dic, 10:58' },
-      { name: 'plantillas', kind: 'folder', modified: '28 dic, 10:58' },
-      { name: 'public', kind: 'folder', modified: '28 dic, 10:58' },
-      { name: 'amaalquilar-api', kind: 'file', size: 25_165_824, modified: '28 dic, 10:58', icon: 'binary' },
-      { name: 'config.json', kind: 'file', size: 2048, modified: '28 dic, 10:58', icon: 'json' },
-      { name: 'web.config', kind: 'file', size: 1024, modified: '28 dic, 10:58', icon: 'code' }
+      { name: 'assets', path: '/site/wwwroot/assets', kind: 'folder', modified: '28 dic, 10:58' },
+      { name: 'plantillas', path: '/site/wwwroot/plantillas', kind: 'folder', modified: '28 dic, 10:58' },
+      { name: 'public', path: '/site/wwwroot/public', kind: 'folder', modified: '28 dic, 10:58' },
+      { name: 'amaalquilar-api', path: '/site/wwwroot/amaalquilar-api', kind: 'file', size: 25_165_824, modified: '28 dic, 10:58', icon: 'binary' },
+      { name: 'config.json', path: '/site/wwwroot/config.json', kind: 'file', size: 2048, modified: '28 dic, 10:58', icon: 'json' },
+      { name: 'web.config', path: '/site/wwwroot/web.config', kind: 'file', size: 1024, modified: '28 dic, 10:58', icon: 'code' }
     ]);
   }
 
@@ -320,7 +320,6 @@ export class DemoClient {
       kind,
       target,
       state: 'queued',
-      progress: 0,
       currentStep: 0,
       message: 'Preparando operación',
       events: [],

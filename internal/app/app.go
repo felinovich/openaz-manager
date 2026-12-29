@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -38,6 +39,7 @@ type App struct {
 	almacen       *store.Store
 	raizLocal     string
 	proyectoLocal string
+	almacenError  error
 }
 
 type Opciones struct {
@@ -93,9 +95,14 @@ func (a *App) Startup(ctx context.Context) {
 		a.emitirEvento(evento)
 	})
 	if a.almacen != nil {
+		if err := a.almacen.Rotar(ctx, 200, 5000); err != nil {
+			a.registrarErrorAlmacen(err)
+		}
 		trabajos, err := a.almacen.Trabajos(context.Background(), 100)
 		if err == nil {
 			a.trabajos.Restaurar(trabajos)
+		} else {
+			a.registrarErrorAlmacen(err)
 		}
 	}
 }
@@ -107,10 +114,56 @@ func (a *App) Cerrar() error {
 	return nil
 }
 
-<<<<<<< HEAD
-=======
 func (a *App) AlmacenDisponible() bool {
 	return a.almacen != nil
+}
+
+func (a *App) registrarErrorAlmacen(err error) {
+	if err == nil {
+		return
+	}
+	a.mu.Lock()
+	a.almacenError = err
+	a.mu.Unlock()
+}
+
+func (a *App) rotarAlmacen() error {
+	if a.almacen == nil {
+		return a.errorAlmacen()
+	}
+	if err := a.almacen.Rotar(a.contexto(), 200, 5000); err != nil {
+		a.registrarErrorAlmacen(err)
+		return models.NuevoError(
+			"almacen_rotacion",
+			"La rotación local de SQLite no terminó; revisa el almacenamiento antes de continuar.",
+			err,
+			true,
+		)
+	}
+	a.mu.Lock()
+	a.almacenError = nil
+	a.mu.Unlock()
+	return nil
+}
+
+func (a *App) RotarAlmacen() error {
+	return a.rotarAlmacen()
+}
+
+func (a *App) AdvertenciaAlmacen() *models.Problema {
+	a.mu.RLock()
+	err := a.almacenError
+	a.mu.RUnlock()
+	if err == nil {
+		return nil
+	}
+	p := models.NuevoError(
+		"almacen_degradado",
+		"El almacenamiento local presentó un fallo; el historial puede estar incompleto.",
+		err,
+		true,
+	).Problema
+	return &p
 }
 
 func (a *App) errorAlmacen() error {
@@ -122,7 +175,6 @@ func (a *App) errorAlmacen() error {
 	)
 }
 
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 func (a *App) ElegirCarpetaProyecto() (string, error) {
 	ruta, err := runtime.OpenDirectoryDialog(a.contexto(), runtime.OpenDialogOptions{
 		Title:                "Seleccionar carpeta del proyecto",
@@ -211,11 +263,261 @@ func (a *App) CerrarSesion(usuario string) error {
 	return err
 }
 
+func (a *App) HostExternoRecurso(contexto models.ContextoAzure) (string, error) {
+	if a.cliente == nil {
+		return "", a.errorCliente()
+	}
+	familia, err := azure.ClasificarContexto(contexto)
+	if err != nil {
+		return "", err
+	}
+	if familia != "appservice" && familia != "functions" {
+		return "", models.NuevoError(
+			"host_recurso_no_disponible",
+			"Este tipo de recurso no expone un host verificado para navegación externa.",
+			nil,
+			false,
+		)
+	}
+	raw, err := a.cliente.URLApp(a.contexto(), contexto)
+	if err != nil {
+		return "", err
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" {
+		return "", models.NuevoError(
+			"url_recurso_invalida",
+			"Azure no devolvió una dirección HTTPS verificable para el recurso.",
+			nil,
+			false,
+		)
+	}
+	return strings.ToLower(u.Hostname()), nil
+}
+
+func (a *App) AbrirURLExterna(rawURL string) error {
+	ctx := a.contexto()
+	if ctx == context.Background() {
+		return models.NuevoError(
+			"entorno_escritorio_no_iniciado",
+			"La ventana de Wails todavía no está disponible para abrir el enlace.",
+			nil,
+			false,
+		)
+	}
+	runtime.BrowserOpenURL(ctx, rawURL)
+	return nil
+}
+
 func (a *App) ListarSuscripciones(req models.PaginaRequest) (models.Pagina[models.Suscripcion], error) {
 	if a.cliente == nil {
 		return models.Pagina[models.Suscripcion]{}, a.errorCliente()
 	}
 	return a.cliente.Suscripciones(a.contexto(), req)
+}
+
+func (a *App) OpcionesAzure() (models.UIAzureOptions, error) {
+	if a.cliente == nil {
+		return models.UIAzureOptions{}, a.errorCliente()
+	}
+	cuentas, err := a.cliente.Cuentas(a.contexto())
+	if err != nil {
+		return models.UIAzureOptions{}, err
+	}
+	suscripciones, err := a.todasSuscripciones()
+	if err != nil {
+		return models.UIAzureOptions{}, err
+	}
+	opciones := models.UIAzureOptions{
+		Accounts: cuentas, Subscriptions: suscripciones,
+	}
+	seleccion, cuenta, err := a.seleccionActual(suscripciones, cuentas)
+	if err != nil {
+		codigo := models.ComoProblema(err).Codigo
+		if codigo != "suscripcion_guardada_no_disponible" &&
+			codigo != "suscripciones_no_disponibles" &&
+			codigo != "cuenta_no_disponible" {
+			return models.UIAzureOptions{}, err
+		}
+		// La lista sigue siendo útil para corregir una preferencia caducada:
+		// el contexto activo solo queda vacío hasta que el usuario seleccione.
+		return opciones, nil
+	}
+	opciones.SelectedSubscriptionID = seleccion.ID
+	opciones.SelectedTenant = seleccion.TenantID
+	opciones.SelectedAccount = cuenta.Nombre
+	return opciones, nil
+}
+
+func (a *App) SeleccionarSuscripcion(id string) (models.Suscripcion, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return models.Suscripcion{}, models.NuevoError(
+			"suscripcion_requerida", "Selecciona una suscripción disponible.", nil, false)
+	}
+	if a.cliente == nil {
+		return models.Suscripcion{}, a.errorCliente()
+	}
+	confirmada, err := a.cliente.ValidarSuscripcion(a.contexto(), id)
+	if err != nil {
+		return models.Suscripcion{}, err
+	}
+	if a.almacen == nil {
+		return models.Suscripcion{}, a.errorAlmacen()
+	}
+	if err := a.almacen.GuardarPreferencia(
+		a.contexto(), "azure.subscription.id", confirmada.ID,
+	); err != nil {
+		return models.Suscripcion{}, err
+	}
+	if err := a.rotarAlmacen(); err != nil {
+		return models.Suscripcion{}, err
+	}
+	return confirmada, nil
+}
+
+func (a *App) SuscripcionSeleccionada() (models.Suscripcion, models.Cuenta, error) {
+	if a.cliente == nil {
+		return models.Suscripcion{}, models.Cuenta{}, a.errorCliente()
+	}
+	cuentas, err := a.cliente.Cuentas(a.contexto())
+	if err != nil {
+		return models.Suscripcion{}, models.Cuenta{}, err
+	}
+	preferencia, err := a.preferenciaSuscripcion()
+	if err != nil {
+		return models.Suscripcion{}, models.Cuenta{}, err
+	}
+	var suscripcion models.Suscripcion
+	if preferencia != "" {
+		suscripcion, err = a.cliente.ValidarSuscripcion(a.contexto(), preferencia)
+		if err != nil {
+			return models.Suscripcion{}, models.Cuenta{}, models.NuevoError(
+				"suscripcion_guardada_no_disponible",
+				"La suscripción guardada ya no está disponible. Selecciónala de nuevo en Preferencias.",
+				err,
+				false,
+			)
+		}
+	} else {
+		for token := ""; ; {
+			pagina, paginaErr := a.cliente.Suscripciones(a.contexto(), models.PaginaRequest{
+				Limite: 100, Continuacion: token,
+			})
+			if paginaErr != nil {
+				return models.Suscripcion{}, models.Cuenta{}, paginaErr
+			}
+			for _, candidata := range pagina.Elementos {
+				if candidata.Predeterminada {
+					suscripcion = candidata
+					break
+				}
+			}
+			if suscripcion.ID != "" || pagina.Continuacion == "" {
+				break
+			}
+			token = pagina.Continuacion
+		}
+		if suscripcion.ID == "" {
+			return models.Suscripcion{}, models.Cuenta{}, models.NuevoError(
+				"suscripcion_predeterminada_no_disponible",
+				"Azure CLI no indicó una suscripción predeterminada. Selecciona una suscripción en Preferencias.",
+				nil,
+				false,
+			)
+		}
+	}
+	return a.cuentaDeSuscripcion(suscripcion, cuentas)
+}
+
+func (a *App) seleccionActual(
+	suscripciones []models.Suscripcion,
+	cuentas []models.Cuenta,
+) (models.Suscripcion, models.Cuenta, error) {
+	preferencia := ""
+	valor, err := a.preferenciaSuscripcion()
+	if err != nil {
+		return models.Suscripcion{}, models.Cuenta{}, err
+	}
+	preferencia = valor
+	var seleccion *models.Suscripcion
+	for i := range suscripciones {
+		if preferencia != "" && strings.EqualFold(suscripciones[i].ID, preferencia) {
+			seleccion = &suscripciones[i]
+			break
+		}
+	}
+	if seleccion == nil && preferencia != "" {
+		return models.Suscripcion{}, models.Cuenta{}, models.NuevoError(
+			"suscripcion_guardada_no_disponible",
+			"La suscripción guardada ya no está disponible. Selecciónala de nuevo en Preferencias.",
+			nil,
+			false,
+		)
+	}
+	if seleccion == nil {
+		for i := range suscripciones {
+			if suscripciones[i].Predeterminada {
+				seleccion = &suscripciones[i]
+				break
+			}
+		}
+	}
+	if seleccion == nil {
+		return models.Suscripcion{}, models.Cuenta{}, models.NuevoError(
+			"suscripciones_no_disponibles",
+			"No hay suscripciones disponibles para la sesión actual.",
+			nil,
+			false,
+		)
+	}
+	return a.cuentaDeSuscripcion(*seleccion, cuentas)
+}
+
+func (a *App) preferenciaSuscripcion() (string, error) {
+	if a.almacen == nil {
+		return "", nil
+	}
+	return a.almacen.ObtenerPreferencia(a.contexto(), "azure.subscription.id")
+}
+
+func (a *App) cuentaDeSuscripcion(
+	seleccion models.Suscripcion,
+	cuentas []models.Cuenta,
+) (models.Suscripcion, models.Cuenta, error) {
+	for i := range cuentas {
+		if strings.EqualFold(cuentas[i].ID, seleccion.CuentaID) {
+			return seleccion, cuentas[i], nil
+		}
+	}
+	for i := range cuentas {
+		if strings.EqualFold(cuentas[i].TenantID, seleccion.TenantID) {
+			return seleccion, cuentas[i], nil
+		}
+	}
+	return models.Suscripcion{}, models.Cuenta{}, models.NuevoError(
+		"cuenta_no_disponible",
+		"No se pudo asociar la suscripción seleccionada con una identidad de Azure CLI.",
+		nil,
+		false,
+	)
+}
+
+func (a *App) todasSuscripciones() ([]models.Suscripcion, error) {
+	resultado := []models.Suscripcion{}
+	for token := ""; ; {
+		pagina, err := a.cliente.Suscripciones(a.contexto(), models.PaginaRequest{
+			Limite: 100, Continuacion: token,
+		})
+		if err != nil {
+			return nil, err
+		}
+		resultado = append(resultado, pagina.Elementos...)
+		if pagina.Continuacion == "" {
+			return resultado, nil
+		}
+		token = pagina.Continuacion
+	}
 }
 
 func (a *App) ListarGrupos(req models.PaginaRequest) (models.Pagina[models.Recurso], error) {
@@ -253,10 +555,16 @@ func (a *App) Capacidades(tipo string) []models.Capacidad {
 	}
 	adaptador := a.adaptadores[familia]
 	if adaptador == nil {
-		return []models.Capacidad{{
-			Accion: "ver", Nombre: "Ver en modo de solo lectura", Disponible: true,
-			Razon: "No hay adaptador de escritura para este tipo de recurso.",
-		}}
+		return []models.Capacidad{
+			{
+				Accion: "view-summary", Nombre: "Ver resumen", Disponible: true,
+				Razon: "Vista ARM de solo lectura.",
+			},
+			{
+				Accion: "view-costs", Nombre: "Ver costos", Disponible: true,
+				Razon: "La consulta de costos se limita a la suscripción o al grupo.",
+			},
+		}
 	}
 	return adaptador.Capacidades()
 }
@@ -285,6 +593,10 @@ func (a *App) ListarTrabajos() []models.TrabajoSnapshot {
 	return a.trabajos.Snapshots()
 }
 
+func (a *App) TieneTrabajosActivos() bool {
+	return a.trabajos.TieneTrabajosActivos()
+}
+
 func (a *App) SolicitarCancelacion(id string) (models.TrabajoSnapshot, error) {
 	return a.trabajos.Cancelar(id)
 }
@@ -300,10 +612,22 @@ func (a *App) ListarArchivos(req models.ListarArchivosRequest) ([]models.Entrada
 }
 
 func (a *App) ListarArchivosRemotos(ctx models.UIResourceContext, ruta string) ([]models.EntradaArchivo, error) {
+	contexto, familia, err := a.ResolverContextoOperacion(ctx.Azure(), true)
+	if err != nil {
+		return nil, err
+	}
+	if familia != "appservice" && familia != "functions" {
+		return nil, models.NuevoError(
+			"kudu_no_admitido",
+			"El explorador Kudu solo está disponible para App Service y Functions.",
+			nil,
+			false,
+		)
+	}
 	if a.kudu == nil {
 		return nil, a.errorCliente()
 	}
-	entradas, err := a.kudu.Listar(a.contexto(), ctx.Azure(), ruta)
+	entradas, err := a.kudu.Listar(a.contexto(), contexto, ruta)
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +636,7 @@ func (a *App) ListarArchivosRemotos(ctx models.UIResourceContext, ruta string) (
 		resultado = append(resultado, models.EntradaArchivo{
 			Nombre: entrada.Nombre, RutaRelativa: entrada.Ruta,
 			EsDirectorio: entrada.EsDirectorio, Tamano: entrada.Tamano,
-			ModificadoUTC: entrada.ModificadoUTC,
+			ModificadoUTC: entrada.ModificadoUTC, ETag: entrada.ETag,
 		})
 	}
 	return resultado, nil
@@ -369,8 +693,13 @@ func (a *App) IniciarTransferencia(req models.TransferenciaRequest) (models.Trab
 		if err != nil {
 			return models.TrabajoSnapshot{}, err
 		}
+		existente := false
 		for _, entrada := range entradas {
-			if entrada.Nombre == path.Base(remoto) && req.VersionBase == "" {
+			if entrada.Nombre != path.Base(remoto) && !strings.EqualFold(entrada.Ruta, remoto) {
+				continue
+			}
+			existente = true
+			if req.VersionBase == "" {
 				return models.TrabajoSnapshot{}, models.NuevoError(
 					"colision_remota",
 					"El destino remoto ya existe. Vuelve a leerlo y confirma una versión base antes de sobrescribir.",
@@ -378,6 +707,23 @@ func (a *App) IniciarTransferencia(req models.TransferenciaRequest) (models.Trab
 					false,
 				)
 			}
+			if strings.TrimSpace(entrada.ETag) == "" ||
+				!strings.EqualFold(strings.Trim(entrada.ETag, "\""), strings.Trim(req.VersionBase, "\"")) {
+				return models.TrabajoSnapshot{}, models.NuevoError(
+					"archivo_modificado",
+					"El archivo remoto cambió desde la última lectura. Actualiza el listado antes de sobrescribir.",
+					nil,
+					true,
+				)
+			}
+		}
+		if !existente && req.VersionBase != "" {
+			return models.TrabajoSnapshot{}, models.NuevoError(
+				"archivo_modificado",
+				"El archivo de versión base ya no existe. Actualiza el listado antes de sobrescribir.",
+				nil,
+				true,
+			)
 		}
 		return a.trabajos.IniciarTarea(a.contexto(), "upload", req.Contexto, func(
 			ctx context.Context,
@@ -407,7 +753,7 @@ func (a *App) IniciarTransferencia(req models.TransferenciaRequest) (models.Trab
 			}
 			actualizar(jobs.ActualizacionTrabajo{
 				Hito: "verificacion", Mensaje: "Subida verificada. ETag remoto: " + etag,
-				Porcentaje: puntero(100), Bytes: info.Size(), TotalBytes: info.Size(),
+				Porcentaje: nil, Bytes: info.Size(), TotalBytes: info.Size(),
 			})
 			return nil
 		})
@@ -435,9 +781,6 @@ func (a *App) IniciarTransferencia(req models.TransferenciaRequest) (models.Trab
 			if err := os.MkdirAll(filepath.Dir(local), 0700); err != nil {
 				return err
 			}
-<<<<<<< HEAD
-			parcial := local + ".openaz-partial"
-=======
 			sufijoParcial, err := idAleatorio("parcial")
 			if err != nil {
 				return err
@@ -446,7 +789,6 @@ func (a *App) IniciarTransferencia(req models.TransferenciaRequest) (models.Trab
 				filepath.Dir(local),
 				"."+filepath.Base(local)+"."+sufijoParcial+".openaz-partial",
 			)
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 			archivo, err := os.OpenFile(parcial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			if err != nil {
 				return err
@@ -459,13 +801,14 @@ func (a *App) IniciarTransferencia(req models.TransferenciaRequest) (models.Trab
 				}
 			}()
 			bytes, _, err := a.kudu.Descargar(ctx, req.Contexto, req.Origen, archivo, 1<<30, func(bytes, total int64) {
-				porcentaje := float64(0)
+				var porcentaje *float64
 				if total > 0 {
-					porcentaje = float64(bytes) * 100 / float64(total)
+					valor := float64(bytes) * 100 / float64(total)
+					porcentaje = &valor
 				}
 				actualizar(jobs.ActualizacionTrabajo{
 					Hito: "transferencia", Mensaje: "Descargando " + path.Base(req.Origen),
-					Porcentaje: &porcentaje, Bytes: bytes, TotalBytes: total,
+					Porcentaje: porcentaje, Bytes: bytes, TotalBytes: total,
 				})
 			})
 			if err != nil {
@@ -474,17 +817,13 @@ func (a *App) IniciarTransferencia(req models.TransferenciaRequest) (models.Trab
 			if err := archivo.Close(); err != nil {
 				return err
 			}
-<<<<<<< HEAD
-			if err := os.Rename(parcial, local); err != nil {
-=======
 			if err := reclamarDescarga(parcial, local); err != nil {
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 				return err
 			}
 			limpiar = false
 			actualizar(jobs.ActualizacionTrabajo{
 				Hito: "verificacion", Mensaje: "Descarga finalizada en la raíz local autorizada.",
-				Porcentaje: puntero(100), Bytes: bytes, TotalBytes: bytes,
+				Porcentaje: nil, Bytes: bytes, TotalBytes: bytes,
 			})
 			return nil
 		})
@@ -501,8 +840,6 @@ type progresoLector struct {
 	actualizar func(int64, int64)
 }
 
-<<<<<<< HEAD
-=======
 func reclamarDescarga(parcial, final string) error {
 	if err := os.Link(parcial, final); err != nil {
 		_ = os.Remove(parcial)
@@ -519,7 +856,6 @@ func reclamarDescarga(parcial, final string) error {
 	return os.Remove(parcial)
 }
 
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 func (p *progresoLector) Read(datos []byte) (int, error) {
 	n, err := p.Reader.Read(datos)
 	p.leidos += int64(n)
@@ -608,10 +944,22 @@ func (a *App) LeerArchivo(req models.LeerArchivoRequest) (models.TextoArchivo, e
 }
 
 func (a *App) ListarConfiguracionApp(contexto models.UIResourceContext) ([]models.UIAppSetting, error) {
+	resuelto, familia, err := a.ResolverContextoOperacion(contexto.Azure(), true)
+	if err != nil {
+		return nil, err
+	}
+	if familia != "appservice" && familia != "functions" {
+		return nil, models.NuevoError(
+			"configuracion_no_admitida",
+			"Esta familia no admite configuración de App Service.",
+			nil,
+			false,
+		)
+	}
 	if a.cliente == nil {
 		return nil, a.errorCliente()
 	}
-	return a.cliente.ConfiguracionApp(a.contexto(), contexto.Azure())
+	return a.cliente.ConfiguracionApp(a.contexto(), resuelto)
 }
 
 func (a *App) ActualizarConfiguracionApp(req models.UISettingsUpdate) ([]models.UIAppSetting, error) {
@@ -634,22 +982,8 @@ func (a *App) ActualizarConfiguracionApp(req models.UISettingsUpdate) ([]models.
 			)
 		}
 	}
-<<<<<<< HEAD
-	if a.almacen == nil {
-		return nil, models.NuevoError(
-			"almacen_no_disponible",
-			"El almacén local seguro no está disponible para preparar la actualización.",
-			nil,
-			false,
-		)
-	}
 	return a.cliente.ActualizarConfiguracionApp(
 		a.contexto(), contexto, req.Changes, req.Deleted, req.SlotSettings,
-		filepath.Dir(a.almacen.Ruta()),
-=======
-	return a.cliente.ActualizarConfiguracionApp(
-		a.contexto(), contexto, req.Changes, req.Deleted, req.SlotSettings,
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	)
 }
 
@@ -665,8 +999,6 @@ func (a *App) EmpaquetarProyecto(req models.EmpaquetarRequest) (models.Paquete, 
 	return deploy.Empaquetar(req, nil)
 }
 
-<<<<<<< HEAD
-=======
 func (a *App) RevisarPublicacion(req models.UIPublicationRequest) (models.RevisionBuild, error) {
 	if a.almacen == nil {
 		return models.RevisionBuild{}, a.errorAlmacen()
@@ -688,7 +1020,6 @@ func (a *App) RevisarPublicacion(req models.UIPublicationRequest) (models.Revisi
 	return build.Revision(), nil
 }
 
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.TrabajoSnapshot, error) {
 	contextoPreparado := req.Context.Azure()
 	if req.ProfileID != "" {
@@ -767,9 +1098,6 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 			false,
 		)
 	}
-<<<<<<< HEAD
-	if strings.TrimSpace(req.Target) != "" && !strings.EqualFold(req.Target, ultimoSegmento(contexto.RecursoID)) {
-=======
 	nombreSitio, ranuraContexto := sitioYRanuraARM(contexto.RecursoID)
 	if ranuraContexto != "" {
 		if req.Slot != "" && !strings.EqualFold(req.Slot, ranuraContexto) {
@@ -789,7 +1117,6 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 	if strings.TrimSpace(req.Target) != "" &&
 		!strings.EqualFold(req.Target, nombreDestino) &&
 		!strings.EqualFold(req.Target, ultimoSegmento(contexto.RecursoID)) {
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		return models.TrabajoSnapshot{}, models.NuevoError(
 			"destino_cambiado",
 			"El nombre de destino no coincide con el recurso preparado.",
@@ -852,8 +1179,6 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 			false,
 		)
 	}
-<<<<<<< HEAD
-=======
 	build, err := deploy.PrepararBuildConContexto(a.contexto(), rutaProyecto, req.Language, directorio)
 	if err != nil {
 		limpiarDirectorio()
@@ -879,16 +1204,11 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 			false,
 		)
 	}
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 	operacion := models.OperacionRequest{
 		Accion:   "deploy",
 		Familia:  familia,
 		Contexto: contexto,
-<<<<<<< HEAD
-		Nombre:   ultimoSegmento(contexto.RecursoID),
-=======
 		Nombre:   nombreDestino,
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
 		Slot:     req.Slot,
 	}
 	contextoDestino := contexto
@@ -900,17 +1220,9 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 		actualizar func(jobs.ActualizacionTrabajo),
 	) error {
 		defer limpiarDirectorio()
-<<<<<<< HEAD
-		build, err := deploy.PrepararBuildConContexto(ctx, rutaProyecto, req.Language, directorio)
-		if err != nil {
-			return err
-		}
-=======
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
-		pct := 0.0
 		actualizar(jobs.ActualizacionTrabajo{
 			Hito: "compilacion", Mensaje: "Estrategia de compilación revisada: " + build.Tecnologia,
-			Porcentaje: puntero(pct), Bytes: 0, TotalBytes: -1,
+			Porcentaje: nil, Bytes: 0, TotalBytes: -1,
 		})
 		if err := deploy.EjecutarBuild(ctx, build, func(linea string) {
 			actualizar(jobs.ActualizacionTrabajo{
@@ -919,30 +1231,29 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 		}); err != nil {
 			return err
 		}
-		pct = 20
 		actualizar(jobs.ActualizacionTrabajo{
 			Hito: "empaquetado", Mensaje: "Creando paquete ZIP desde la salida verificada.",
-			Porcentaje: puntero(pct), Bytes: 0, TotalBytes: -1,
+			Porcentaje: nil, Bytes: 0, TotalBytes: -1,
 		})
 		paquete, err := deploy.EmpaquetarConContexto(ctx, models.EmpaquetarRequest{
 			Raiz: build.Salida, Salida: paqueteRuta, MaximoBytes: 1 << 30,
 		}, func(bytes, total int64, ruta string) {
-			porcentaje := 20.0
+			var porcentaje *float64
 			if total > 0 {
-				porcentaje += 15 * float64(bytes) / float64(total)
+				valor := float64(bytes) * 100 / float64(total)
+				porcentaje = &valor
 			}
 			actualizar(jobs.ActualizacionTrabajo{
 				Hito: "empaquetado", Mensaje: "Añadido al paquete: " + ruta,
-				Porcentaje: &porcentaje, Bytes: bytes, TotalBytes: total,
+				Porcentaje: porcentaje, Bytes: bytes, TotalBytes: total,
 			})
 		})
 		if err != nil {
 			return err
 		}
-		pct = 40
 		actualizar(jobs.ActualizacionTrabajo{
 			Hito: "transferencia", Mensaje: fmt.Sprintf("Paquete preparado: %d bytes, SHA-256 %s.", paquete.Bytes, paquete.SHA256),
-			Porcentaje: puntero(pct), Bytes: 0, TotalBytes: paquete.Bytes,
+			Porcentaje: nil, Bytes: 0, TotalBytes: paquete.Bytes,
 		})
 		operacion.Parametros = map[string]string{}
 		if familia == "appservice" {
@@ -957,7 +1268,7 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 		}
 		actualizar(jobs.ActualizacionTrabajo{
 			Hito: "implementacion", Mensaje: "Enviando el paquete mediante Azure CLI: " + azure.ComandoVisible(args),
-			Porcentaje: puntero(55), Bytes: 0, TotalBytes: paquete.Bytes,
+			Porcentaje: nil, Bytes: 0, TotalBytes: paquete.Bytes,
 		})
 		if conSalida, ok := adaptador.(azure.AdaptadorConSalida); ok {
 			err = conSalida.EjecutarConSalida(ctx, operacion, func(linea string, esError bool) {
@@ -967,7 +1278,7 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 				}
 				actualizar(jobs.ActualizacionTrabajo{
 					Hito: "implementacion", Mensaje: nivel + models.Depurar(linea),
-					Porcentaje: puntero(70), Bytes: paquete.Bytes, TotalBytes: paquete.Bytes,
+					Porcentaje: nil, Bytes: paquete.Bytes, TotalBytes: paquete.Bytes,
 				})
 			})
 		} else {
@@ -976,10 +1287,9 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 		if err != nil {
 			return err
 		}
-		pct = 85
 		actualizar(jobs.ActualizacionTrabajo{
 			Hito: "verificacion", Mensaje: "Azure confirmó la operación; comprobando el destino remoto.",
-			Porcentaje: puntero(pct), Bytes: paquete.Bytes, TotalBytes: paquete.Bytes,
+			Porcentaje: nil, Bytes: paquete.Bytes, TotalBytes: paquete.Bytes,
 		})
 		recurso, err := a.cliente.Recurso(ctx, contextoDestino)
 		if err != nil {
@@ -1008,11 +1318,10 @@ func (a *App) IniciarPublicacion(req models.UIPublicationRequest) (models.Trabaj
 				)
 			}
 		}
-		pct = 100
 		actualizar(jobs.ActualizacionTrabajo{
 			Hito:       "verificacion",
 			Mensaje:    "Destino comprobado: " + recurso.ID,
-			Porcentaje: puntero(pct), Bytes: paquete.Bytes, TotalBytes: paquete.Bytes,
+			Porcentaje: nil, Bytes: paquete.Bytes, TotalBytes: paquete.Bytes,
 		})
 		return nil
 	})
@@ -1068,13 +1377,29 @@ func (a *App) GetCosts(req models.ConsultaCoste) (models.CosteResultado, error) 
 }
 
 func (a *App) MetricasUI(req models.UIMetricsRequest) (models.UIMetricSeries, error) {
+	contexto, familia, err := a.ResolverContextoOperacion(req.Context.Azure(), true)
+	if err != nil {
+		return models.UIMetricSeries{}, err
+	}
+	if familia != "appservice" && familia != "functions" {
+		return models.UIMetricSeries{}, models.NuevoError(
+			"metricas_no_admitidas",
+			"Las métricas App Service solo se consultan para App Service y Functions.",
+			nil,
+			false,
+		)
+	}
 	if a.cliente == nil {
 		return models.UIMetricSeries{}, a.errorCliente()
 	}
+	req.Context = contextoUIDesdeAzure(contexto, req.Context.Subscription)
 	return a.cliente.MetricasUI(a.contexto(), req)
 }
 
 func (a *App) CostesUI(contexto models.UIResourceContext) (models.UICostSummary, error) {
+	if err := a.validarContextoVisible(contexto.Azure()); err != nil {
+		return models.UICostSummary{}, err
+	}
 	if a.cliente == nil {
 		return models.UICostSummary{}, a.errorCliente()
 	}
@@ -1082,13 +1407,26 @@ func (a *App) CostesUI(contexto models.UIResourceContext) (models.UICostSummary,
 }
 
 func (a *App) RegistrosUI(contexto models.UIResourceContext) ([]models.UILogEntry, error) {
+	resuelto, familia, err := a.ResolverContextoOperacion(contexto.Azure(), true)
+	if err != nil {
+		return nil, err
+	}
+	if familia != "appservice" && familia != "functions" {
+		return []models.UILogEntry{}, nil
+	}
 	if a.cliente == nil {
 		return nil, a.errorCliente()
 	}
-	return a.cliente.RegistrosUI(a.contexto(), contexto)
+	return a.cliente.RegistrosUI(
+		a.contexto(),
+		contextoUIDesdeAzure(resuelto, contexto.Subscription),
+	)
 }
 
 func (a *App) ConsultaUI(req models.UIQueryRequest) (models.UIQueryResult, error) {
+	if err := a.validarContextoVisible(req.Context.Azure()); err != nil {
+		return models.UIQueryResult{}, err
+	}
 	if a.cliente == nil {
 		return models.UIQueryResult{}, a.errorCliente()
 	}
@@ -1126,19 +1464,61 @@ func (a *App) GuardarPerfil(perfil models.PerfilPublicacion) error {
 		}
 		perfil.ID = id
 	}
-	return a.almacen.GuardarPerfil(a.contexto(), perfil)
+	if err := a.almacen.GuardarPerfil(a.contexto(), perfil); err != nil {
+		return err
+	}
+	return a.rotarAlmacen()
 }
 
 func (a *App) ListarPerfiles(identidadCuenta string) ([]models.PerfilPublicacion, error) {
 	if a.almacen == nil {
 		return nil, a.errorAlmacen()
 	}
-	return a.almacen.ListarPerfiles(a.contexto(), identidadCuenta)
+	seleccion, cuenta, err := a.SuscripcionSeleccionada()
+	if err != nil {
+		return nil, err
+	}
+	identidadReal := cuenta.Nombre + "@" + seleccion.TenantID
+	if !strings.EqualFold(strings.TrimSpace(identidadCuenta), identidadReal) {
+		return nil, models.NuevoError(
+			"contexto_no_visible",
+			"Los perfiles solicitados no pertenecen al contexto Azure seleccionado.",
+			nil,
+			false,
+		)
+	}
+	perfiles, err := a.almacen.ListarPerfiles(a.contexto(), identidadReal)
+	if err != nil {
+		return nil, err
+	}
+	resultado := make([]models.PerfilPublicacion, 0, len(perfiles))
+	for _, perfil := range perfiles {
+		if strings.EqualFold(perfil.Contexto.SuscripcionID, seleccion.ID) {
+			resultado = append(resultado, perfil)
+		}
+	}
+	return resultado, nil
 }
 
 func (a *App) EliminarPerfil(id, identidadCuenta string) error {
 	if a.almacen == nil {
 		return models.NuevoError("almacen_no_disponible", "El almacén local no está disponible.", nil, false)
+	}
+	seleccion, _, err := a.SuscripcionSeleccionada()
+	if err != nil {
+		return err
+	}
+	perfil, err := a.almacen.ObtenerPerfil(a.contexto(), id)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(perfil.Contexto.SuscripcionID, seleccion.ID) {
+		return models.NuevoError(
+			"contexto_no_visible",
+			"El perfil no pertenece a la suscripción seleccionada.",
+			nil,
+			false,
+		)
 	}
 	return a.almacen.EliminarPerfil(a.contexto(), id, identidadCuenta)
 }
@@ -1154,23 +1534,28 @@ func (a *App) GuardarPreferencia(clave, valor string) error {
 	if a.almacen == nil {
 		return models.NuevoError("almacen_no_disponible", "El almacén local no está disponible.", nil, false)
 	}
-	return a.almacen.GuardarPreferencia(a.contexto(), clave, valor)
+	if err := a.almacen.GuardarPreferencia(a.contexto(), clave, valor); err != nil {
+		return err
+	}
+	return a.rotarAlmacen()
 }
 
 func (a *App) AlternarFavorito(contexto models.ContextoAzure, activo bool) error {
 	if a.almacen == nil {
 		return a.errorAlmacen()
 	}
+	if err := a.validarContextoVisible(contexto); err != nil {
+		return err
+	}
 	return a.almacen.AlternarFavorito(a.contexto(), contexto, activo)
 }
 
 func (a *App) ListarFavoritos(contexto models.ContextoAzure) ([]string, error) {
 	if a.almacen == nil {
-<<<<<<< HEAD
-		return []string{}, nil
-=======
 		return nil, a.errorAlmacen()
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
+	}
+	if err := a.validarContextoVisible(contexto); err != nil {
+		return nil, err
 	}
 	return a.almacen.Favoritos(
 		a.contexto(), contexto.CuentaID+"@"+contexto.TenantID, contexto.SuscripcionID,
@@ -1179,11 +1564,10 @@ func (a *App) ListarFavoritos(contexto models.ContextoAzure) ([]string, error) {
 
 func (a *App) ListarRecientes(contexto models.ContextoAzure) ([]string, error) {
 	if a.almacen == nil {
-<<<<<<< HEAD
-		return []string{}, nil
-=======
 		return nil, a.errorAlmacen()
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
+	}
+	if err := a.validarContextoVisible(contexto); err != nil {
+		return nil, err
 	}
 	return a.almacen.Recientes(
 		a.contexto(), contexto.CuentaID+"@"+contexto.TenantID, contexto.SuscripcionID,
@@ -1194,7 +1578,42 @@ func (a *App) RegistrarReciente(contexto models.ContextoAzure) error {
 	if a.almacen == nil {
 		return a.errorAlmacen()
 	}
+	if err := a.validarContextoVisible(contexto); err != nil {
+		return err
+	}
 	return a.almacen.RegistrarReciente(a.contexto(), contexto)
+}
+
+func (a *App) validarContextoVisible(contexto models.ContextoAzure) error {
+	seleccion, cuenta, err := a.SuscripcionSeleccionada()
+	if err != nil {
+		return err
+	}
+	if contexto.SuscripcionID == "" || !strings.EqualFold(contexto.SuscripcionID, seleccion.ID) {
+		return models.NuevoError(
+			"contexto_no_visible",
+			"El recurso no pertenece a la suscripción seleccionada.",
+			nil,
+			false,
+		)
+	}
+	if contexto.TenantID != "" && !strings.EqualFold(contexto.TenantID, seleccion.TenantID) {
+		return models.NuevoError(
+			"directorio_cambiado",
+			"El directorio no coincide con la suscripción seleccionada.",
+			nil,
+			false,
+		)
+	}
+	if contexto.CuentaID != "" && !strings.EqualFold(contexto.CuentaID, cuenta.Nombre) {
+		return models.NuevoError(
+			"cuenta_cambiada",
+			"La cuenta no coincide con la selección vigente.",
+			nil,
+			false,
+		)
+	}
+	return nil
 }
 
 // ResolverContextoOperacion vuelve a obtener identidad, recurso y entorno desde
@@ -1209,47 +1628,28 @@ func (a *App) ResolverContextoOperacion(
 	if a.cliente == nil {
 		return models.ContextoAzure{}, "", a.errorCliente()
 	}
-	suscripciones, err := a.cliente.Suscripciones(a.contexto(), models.PaginaRequest{Limite: 500})
+	seleccionada, cuentaSeleccionada, err := a.SuscripcionSeleccionada()
 	if err != nil {
 		return models.ContextoAzure{}, "", err
 	}
-	var suscripcion *models.Suscripcion
-	for i := range suscripciones.Elementos {
-		if strings.EqualFold(suscripciones.Elementos[i].ID, contexto.SuscripcionID) {
-			suscripcion = &suscripciones.Elementos[i]
-			break
-		}
-	}
-	if suscripcion == nil {
+	if !strings.EqualFold(contexto.SuscripcionID, seleccionada.ID) {
 		return models.ContextoAzure{}, "", models.NuevoError(
-			"contexto_no_disponible",
-			"La suscripción preparada ya no está disponible para la sesión actual.",
+			"suscripcion_no_seleccionada",
+			"El recurso no pertenece a la suscripción seleccionada. Vuelve a cargar el inventario.",
 			nil,
 			false,
 		)
 	}
-	cuentas, err := a.cliente.Cuentas(a.contexto())
-	if err != nil {
-		return models.ContextoAzure{}, "", err
-	}
-	var cuenta *models.Cuenta
-	for i := range cuentas {
-		if cuentas[i].ID == suscripcion.CuentaID {
-			cuenta = &cuentas[i]
-			break
-		}
-	}
-	if cuenta == nil && len(cuentas) == 1 {
-		cuenta = &cuentas[0]
-	}
-	if cuenta == nil {
+	if contexto.CuentaID != "" && !strings.EqualFold(contexto.CuentaID, cuentaSeleccionada.Nombre) {
 		return models.ContextoAzure{}, "", models.NuevoError(
-			"cuenta_no_disponible",
-			"No se pudo resolver una identidad autorizada para la suscripción.",
+			"cuenta_cambiada",
+			"La cuenta preparada no coincide con la selección vigente.",
 			nil,
 			false,
 		)
 	}
+	suscripcion := seleccionada
+	cuenta := cuentaSeleccionada
 	if contexto.CuentaID != "" && !strings.EqualFold(contexto.CuentaID, cuenta.Nombre) {
 		return models.ContextoAzure{}, "", models.NuevoError(
 			"cuenta_cambiada",
@@ -1272,10 +1672,15 @@ func (a *App) ResolverContextoOperacion(
 	resuelto := models.ContextoAzure{
 		CuentaID: cuenta.Nombre, TenantID: suscripcion.TenantID,
 		SuscripcionID: suscripcion.ID, Grupo: contexto.Grupo, RecursoID: contexto.RecursoID,
+		TipoRecurso: contexto.TipoRecurso, KindRecurso: contexto.KindRecurso,
 		Entorno: "Sin especificar",
 	}
 	if !requiereRecurso {
-		return resuelto, familiaDesdeID(contexto.RecursoID), nil
+		familia, err := azure.ClasificarContexto(resuelto)
+		if err != nil {
+			return models.ContextoAzure{}, "", err
+		}
+		return resuelto, familia, nil
 	}
 	recurso, err := a.cliente.Recurso(a.contexto(), resuelto)
 	if err != nil {
@@ -1299,14 +1704,12 @@ func (a *App) ResolverContextoOperacion(
 	}
 	resuelto.Grupo = recurso.Grupo
 	resuelto.RecursoID = recurso.ID
+	resuelto.TipoRecurso = recurso.Tipo
+	resuelto.KindRecurso = recurso.Kind
 	resuelto.Entorno = entornoDesdeEtiquetas(recurso.Etiquetas)
-	familia := familiaDesdeID(recurso.ID)
-	tipoCompleto := recurso.Tipo
-	if recurso.Kind != "" {
-		tipoCompleto += "/" + recurso.Kind
-	}
-	if detectada := models.IDFamilia(tipoCompleto); detectada != "desconocido" {
-		familia = detectada
+	familia, err := azure.ClasificarRecurso(recurso)
+	if err != nil {
+		return models.ContextoAzure{}, "", err
 	}
 	return resuelto, familia, nil
 }
@@ -1366,6 +1769,7 @@ func contextoUIDesdeAzure(contexto models.ContextoAzure, suscripcion string) mod
 		Account: contexto.CuentaID, Tenant: contexto.TenantID,
 		Subscription: suscripcion, SubscriptionID: contexto.SuscripcionID,
 		ResourceGroup: contexto.Grupo, ResourceID: contexto.RecursoID,
+		ResourceType: contexto.TipoRecurso, ResourceKind: contexto.KindRecurso,
 		Environment: contexto.Entorno,
 	}
 }
@@ -1419,8 +1823,6 @@ func ultimoSegmento(valor string) string {
 	return segmentos[len(segmentos)-1]
 }
 
-<<<<<<< HEAD
-=======
 func sitioYRanuraARM(id string) (string, string) {
 	partes := strings.Split(strings.Trim(id, "/"), "/")
 	sitio, ranura := "", ""
@@ -1433,25 +1835,6 @@ func sitioYRanuraARM(id string) (string, string) {
 		}
 	}
 	return sitio, ranura
-}
-
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
-func familiaDesdeID(id string) string {
-	normalizado := strings.Trim(strings.ToLower(id), "/")
-	segmentos := strings.Split(normalizado, "/")
-	for i, segmento := range segmentos {
-		if segmento != "providers" || i+2 >= len(segmentos) {
-			continue
-		}
-		tipo := segmentos[i+1] + "/" + segmentos[i+2]
-		if i+3 < len(segmentos) && strings.Contains(segmentos[i+3], "function") {
-			tipo += "/" + segmentos[i+3]
-		}
-		if familia := models.IDFamilia(tipo); familia != "desconocido" {
-			return familia
-		}
-	}
-	return "desconocido"
 }
 
 func mismoPath(a, b string) bool {

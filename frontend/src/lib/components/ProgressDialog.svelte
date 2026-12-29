@@ -13,9 +13,9 @@
   let consoleBody: HTMLDivElement;
   const milestones = ['Compilación', 'Empaquetado', 'Transferencia', 'Implementación', 'Verificación'];
 
-  $: if ($activeOperation && $activeOperation.state !== 'completed' && $activeOperation.state !== 'failed' && !timer) {
+  $: if ($activeOperation && ['queued', 'running', 'cancel-requested'].includes($activeOperation.state) && !timer) {
     timer = setInterval(refresh, 700);
-  } else if ((!$activeOperation || $activeOperation.state === 'completed' || $activeOperation.state === 'failed') && timer) {
+  } else if ((!$activeOperation || !['queued', 'running', 'cancel-requested'].includes($activeOperation.state)) && timer) {
     clearInterval(timer);
     timer = undefined;
   }
@@ -68,6 +68,11 @@
     URL.revokeObjectURL(url);
   }
 
+  function elapsed(startedAt: string): string {
+    const seconds = Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000));
+    return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')} transcurridos`;
+  }
+
   onDestroy(() => {
     if (timer) clearInterval(timer);
   });
@@ -75,8 +80,9 @@
 
 <Modal title="Publicando proyecto" eyebrow={$activeOperation?.target ?? 'Operación'} wide onclose={() => dispatch({ type: 'close-dialog' })}>
   {#if $activeOperation}
-    <div class="progress-top"><div><strong>{$activeOperation.target}</strong><StatusChip tone="warning" text="Producción" /></div><span><Icon name="clock" size={18} /> {$activeOperation.state === 'completed' ? 'Completado' : `${Math.max(0, Math.round($activeOperation.progress ?? 0) / 4).toString().padStart(2, '0')}:${String(20 + Math.round($activeOperation.currentStep * 9)).slice(-2)} transcurridos`}</span></div>
-    <div class="progress-summary"><div class="bar" role="progressbar" aria-valuenow={$activeOperation.progress ?? 0} aria-valuemin="0" aria-valuemax="100"><i style={`width:${$activeOperation.progress ?? 0}%`}></i></div><strong>{$activeOperation.progress ?? 0}%</strong></div>
+    <div class="progress-top"><div><strong>{$activeOperation.target}</strong><StatusChip tone={$activeOperation.state === 'unknown' ? 'warning' : 'neutral'} text={$activeOperation.state === 'unknown' ? 'Estado incierto' : $activeOperation.state === 'completed' ? 'Completado' : $activeOperation.state === 'failed' ? 'Fallido' : 'En curso'} /></div><span><Icon name="clock" size={18} /> {$activeOperation.state === 'completed' ? 'Resultado confirmado' : elapsed($activeOperation.startedAt)}</span></div>
+    <div class="progress-summary"><div class:indeterminate={$activeOperation.progress === undefined} class="bar" role="progressbar" aria-valuenow={$activeOperation.progress} aria-valuemin="0" aria-valuemax="100">{#if $activeOperation.progress !== undefined}<i style={`width:${$activeOperation.progress}%`}></i>{:else if ['queued', 'running', 'cancel-requested'].includes($activeOperation.state)}<i></i>{/if}</div><strong>{$activeOperation.progress !== undefined ? `${Math.round($activeOperation.progress)}%` : $activeOperation.state === 'completed' ? '100%' : $activeOperation.state === 'unknown' ? 'Incierto' : $activeOperation.state === 'failed' ? 'Fallido' : 'En curso'}</strong></div>
+    {#if $activeOperation.problem}<p class="operation-problem"><Icon name="error" size={18} /> {$activeOperation.problem.mensaje}</p>{/if}
     <div class="milestones">
       {#each milestones as item, index}
         {@const completed = index < $activeOperation.currentStep}
@@ -95,7 +101,7 @@
   {:else}
     <p>No se ha seleccionado ninguna operación.</p>
   {/if}
-  <div slot="footer"><span class="progress-caption">{$activeOperation?.state === 'completed' ? 'La canalización terminó y se comprobó el destino.' : `Siguiente paso: ${milestones[Math.max(0, ($activeOperation?.currentStep ?? 1) - 1)] ?? 'verificación'}`}</span><span class="footer-spacer"></span>{#if $activeOperation?.state === 'running' || $activeOperation?.state === 'queued'}<button class="button" type="button" onclick={cancel}>Cancelar espera</button>{/if}<button class="button" type="button" onclick={() => dispatch({ type: 'close-dialog' })}>Continuar en segundo plano</button>{#if $activeOperation?.state === 'completed'}<button class="button primary" type="button" onclick={() => { dispatch({ type: 'select-tab', tab: 'Registros' }); dispatch({ type: 'close-dialog' }); }}>Ver resultado</button>{/if}</div>
+  <div slot="footer"><span class="progress-caption">{$activeOperation?.state === 'completed' ? 'La canalización terminó y se comprobó el destino.' : $activeOperation?.state === 'unknown' ? 'No se relanzó el trabajo; comprueba el estado en Azure.' : `Siguiente paso: ${milestones[Math.max(0, ($activeOperation?.currentStep ?? 1) - 1)] ?? 'verificación'}`}</span><span class="footer-spacer"></span>{#if $activeOperation?.state === 'running' || $activeOperation?.state === 'queued'}<button class="button" type="button" onclick={cancel}>Cancelar espera</button>{/if}<button class="button" type="button" onclick={() => dispatch({ type: 'close-dialog' })}>{['running', 'queued', 'cancel-requested'].includes($activeOperation?.state ?? '') ? 'Continuar en segundo plano' : 'Cerrar'}</button>{#if $activeOperation?.state === 'completed'}<button class="button primary" type="button" onclick={() => { dispatch({ type: 'select-tab', tab: 'Registros' }); dispatch({ type: 'close-dialog' }); }}>Ver resultado</button>{/if}</div>
 </Modal>
 
 <style>
@@ -136,6 +142,20 @@
     border-radius: inherit;
     background: linear-gradient(90deg, #005fea, #3f96ff);
     transition: width 400ms ease;
+  }
+  .bar.indeterminate i {
+    width: 35%;
+    animation: indeterminate 1.2s ease-in-out infinite;
+  }
+  .operation-problem {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--danger);
+  }
+  @keyframes indeterminate {
+    from { transform: translateX(-120%); }
+    to { transform: translateX(300%); }
   }
   .progress-summary > strong {
     font-size: 22px;

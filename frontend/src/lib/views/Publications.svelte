@@ -80,10 +80,10 @@
     <header><h2>Historial</h2></header>
     {#if $appState.operations.length}
       {#each $appState.operations as operation}
-        <div class="history-row"><Icon name={operation.state === 'completed' ? 'check' : operation.state === 'failed' ? 'error' : 'clock'} size={18} /><span>{operation.target}</span><StatusChip tone={operation.state === 'completed' ? 'success' : operation.state === 'failed' ? 'danger' : 'info'} text={operation.state === 'completed' ? 'Completado' : operation.state === 'failed' ? 'Fallido' : 'En curso'} /><time>{operation.startedAt.slice(11, 16)}</time><button class="text-button" type="button" onclick={() => dispatch({ type: 'set-active-operation', id: operation.id })}>Abrir</button></div>
+        <div class="history-row"><Icon name={operation.state === 'completed' ? 'check' : operation.state === 'failed' ? 'error' : operation.state === 'unknown' ? 'warning' : 'clock'} size={18} /><span>{operation.target}</span><StatusChip tone={operation.state === 'completed' ? 'success' : operation.state === 'failed' ? 'danger' : operation.state === 'unknown' ? 'warning' : 'info'} text={operation.state === 'completed' ? 'Completado' : operation.state === 'failed' ? 'Fallido' : operation.state === 'unknown' ? 'Estado incierto' : 'En curso'} /><time>{operation.startedAt.slice(11, 16)}</time><button class="text-button" type="button" onclick={() => { dispatch({ type: 'set-active-operation', id: operation.id }); dispatch({ type: 'open-dialog', dialog: 'progress' }); }}>Abrir</button></div>
       {/each}
     {:else}
-      <p class="history-empty">No hay operaciones en esta sesión. El historial persistido será servido por Go sin almacenar secretos.</p>
+      <p class="history-empty">No hay operaciones restauradas para el contexto seleccionado.</p>
     {/if}
   </section>
 </div>

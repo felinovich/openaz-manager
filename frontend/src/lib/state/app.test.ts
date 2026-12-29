@@ -2,7 +2,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { demoResources } from '../client/demo.test-fixture';
-import { initialState, reduceApp, resourceContext } from './app';
+import { initialState, reduceApp, resourceContext, resourceDataScope } from './app';
+import { capabilityRequest, capabilityResponseIsCurrent } from './capabilities';
 
 describe('estado de OpenAz Manager', () => {
   it('selecciona solo recursos existentes y conserva recientes sin duplicados', () => {
@@ -13,7 +14,8 @@ describe('estado de OpenAz Manager', () => {
     });
     const first = demoResources[0];
     const second = demoResources[1];
-    const selected = reduceApp(reduceApp(loaded, { type: 'select-resource', id: second.id }), {
+    const withRecent = reduceApp(loaded, { type: 'set-recent', ids: [first.id] });
+    const selected = reduceApp(reduceApp(withRecent, { type: 'select-resource', id: second.id }), {
       type: 'select-resource',
       id: second.id
     });
@@ -75,5 +77,59 @@ describe('estado de OpenAz Manager', () => {
 
     expect(replaced.operations).toHaveLength(1);
     expect(replaced.operations[0].state).toBe('completed');
+  });
+
+  it('restaura historial incierto sin marcarlo como ejecución', () => {
+    const restored = {
+      id: 'restaurada',
+      kind: 'publish' as const,
+      target: '/subscriptions/sub/recurso',
+      state: 'unknown' as const,
+      currentStep: 5,
+      message: 'No se relanzó; comprueba Azure.',
+      events: [],
+      startedAt: '2026-12-28T20:00:00Z'
+    };
+    const state = reduceApp(initialState, { type: 'set-operations', operations: [restored] });
+
+    expect(state.operations).toEqual([restored]);
+    expect(state.activeOperationId).toBeNull();
+  });
+
+  it('limpia inventario, operaciones y referencias visibles al cerrar sesión', () => {
+    const populated = reduceApp(
+      reduceApp(initialState, {
+        type: 'environment-loaded',
+        environment: { mode: 'wails', state: 'connected', message: 'Conectado' },
+        resources: demoResources
+      }),
+      { type: 'set-operations', operations: [] }
+    );
+    const cleared = reduceApp(populated, {
+      type: 'clear-context',
+      environment: { mode: 'wails', state: 'signed-out', message: 'Sesión cerrada' }
+    });
+
+    expect(cleared.resources).toEqual([]);
+    expect(cleared.operations).toEqual([]);
+    expect(cleared.favorites).toEqual([]);
+    expect(cleared.recent).toEqual([]);
+  });
+
+  it('limita Kudu y métricas a App Service y Functions', () => {
+    expect(resourceDataScope('App Services').appService).toBe(true);
+    expect(resourceDataScope('Functions').appService).toBe(true);
+    expect(resourceDataScope('Almacenamiento').appService).toBe(false);
+    expect(resourceDataScope('Redes').appService).toBe(false);
+    expect(resourceDataScope('Otros').appService).toBe(false);
+  });
+
+  it('descarta capacidades tardías aunque cambie A, B y vuelva A', () => {
+    const [a, b] = demoResources;
+    const solicitudA = capabilityRequest(a, 1);
+
+    expect(capabilityResponseIsCurrent(solicitudA, 1, a)).toBe(true);
+    expect(capabilityResponseIsCurrent(solicitudA, 2, b)).toBe(false);
+    expect(capabilityResponseIsCurrent(solicitudA, 3, a)).toBe(false);
   });
 });

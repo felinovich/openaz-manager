@@ -16,6 +16,7 @@ func TestObservabilidadLeeRespuestasLocalesSinAzure(t *testing.T) {
 	ruta := falsoAz(t, `
 printf '%s\n' "$@" > "$OPENAZ_ARGS"
 case "$1" in
+  cloud) printf '{"name":"AzureCloud","endpoints":{"resourceManager":"https://management.azure.com/"}}' ;;
   monitor) cat "$OPENAZ_METRICAS" ;;
   rest) cat "$OPENAZ_COSTES" ;;
   webapp) cat "$OPENAZ_LOGS" ;;
@@ -37,6 +38,7 @@ esac`)
 			t.Fatal(err)
 		}
 	}
+
 	cliente := NuevoCliente(NuevoRunner(Ejecutable{Ruta: ruta}))
 	cliente.Runner.Entorno = []string{
 		"OPENAZ_METRICAS=" + metricas,
@@ -48,6 +50,8 @@ esac`)
 		Account: "prueba", Tenant: "tenant", Subscription: "Prueba", SubscriptionID: "sub-prueba",
 		ResourceGroup: "rg-prueba",
 		ResourceID:    "/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/app-prueba",
+		ResourceType:  "Microsoft.Web/sites",
+		ResourceKind:  "app,linux",
 		Environment:   "Pruebas",
 	}
 
@@ -100,5 +104,58 @@ esac`)
 		Context: contexto, Query: "rm -rf /",
 	}); err == nil {
 		t.Fatal("se admitió una consulta arbitraria")
+	}
+}
+
+func TestCostesUsanResourceManagerValidadoDeLaNube(t *testing.T) {
+	ruta := falsoAz(t, `
+printf '%s\n' "$@" > "$OPENAZ_ARGS"
+case "$1" in
+  cloud) cat "$OPENAZ_CLOUD" ;;
+  rest) printf '{"properties":{"columns":[],"rows":[]}}' ;;
+  *) exit 2 ;;
+esac`)
+	raiz := filepath.Dir(ruta)
+	cloud := filepath.Join(raiz, "cloud.json")
+	args := filepath.Join(raiz, "cost-args.txt")
+	cliente := NuevoCliente(NuevoRunner(Ejecutable{Ruta: ruta}))
+	cliente.Runner.Entorno = []string{"OPENAZ_CLOUD=" + cloud, "OPENAZ_ARGS=" + args}
+	contexto := models.UIResourceContext{
+		SubscriptionID: "sub", ResourceGroup: "rg",
+		ResourceID: "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/cuenta",
+	}
+	if err := os.WriteFile(cloud, []byte(
+		`{"name":"AzureChinaCloud","endpoints":{"resourceManager":"https://management.chinacloudapi.cn/"}}`,
+	), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cliente.CostesUI(context.Background(), contexto); err != nil {
+		t.Fatal(err)
+	}
+	datos, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(datos), "https://management.chinacloudapi.cn/subscriptions/sub/") {
+		t.Fatalf("costes usaron el endpoint público: %s", datos)
+	}
+
+	if err := os.Remove(args); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cloud, []byte(
+		`{"name":"AzureChinaCloud","endpoints":{"resourceManager":"https://malicioso.invalid/"}}`,
+	), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cliente.CostesUI(context.Background(), contexto); err == nil {
+		t.Fatal("se aceptó un endpoint Resource Manager falso")
+	}
+	registrado, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasPrefix(string(registrado), "rest ") {
+		t.Fatal("se llamó a az rest después de detectar el endpoint falso")
 	}
 }

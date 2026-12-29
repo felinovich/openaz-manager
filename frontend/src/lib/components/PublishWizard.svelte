@@ -30,14 +30,11 @@
   $: reinforced = destination?.environment === 'Producción' || destination?.environment === 'Sin especificar';
   $: expectedPhrase = `PUBLICAR ${destination?.name ?? ''}`;
 
-<<<<<<< HEAD
-  function next(): void {
-=======
   function publicationRequest(): PublicationRequest {
     return {
       context: destination ? resourceContext(destination) : {
         account: '', tenant: '', subscription: '', subscriptionId: '',
-        resourceGroup: '', resourceId: '', environment: 'Sin especificar'
+        resourceGroup: '', resourceId: '', resourceType: '', environment: 'Sin especificar'
       },
       profile,
       profileId: savedProfile?.id,
@@ -56,13 +53,10 @@
   }
 
   async function next(): Promise<void> {
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
     if (step === 1 && !projectPath.trim()) {
       dispatch({ type: 'set-message', message: 'Selecciona una carpeta de proyecto antes de continuar.' });
       return;
     }
-<<<<<<< HEAD
-=======
     if (step === 2) {
       reviewing = true;
       try {
@@ -81,7 +75,6 @@
       }
       reviewing = false;
     }
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
     step = Math.min(4, step + 1);
   }
 
@@ -101,29 +94,28 @@
     }
   }
 
+  async function openDestination(): Promise<void> {
+    if (!destination?.url) return;
+    try {
+      await client.openExternalURL(destination.url, resourceContext(destination));
+    } catch (error) {
+      dispatch({
+        type: 'set-error',
+        error: {
+          code: 'ENLACE_EXTERNO_BLOQUEADO',
+          message: 'No se pudo abrir el destino publicado.',
+          detail: error instanceof Error ? error.message : String(error)
+        }
+      });
+    }
+  }
+
   async function publish(): Promise<void> {
     if (!destination || !reviewed || busy) return;
     busy = true;
     try {
-<<<<<<< HEAD
-      const request: PublicationRequest = {
-        context: resourceContext(destination),
-        profile,
-        profileId: savedProfile?.id,
-        projectPath,
-        language: technology,
-        target: destination.name,
-        buildCommand,
-        verify,
-        verificationPath,
-        family: destination.family === 'Functions' ? 'functions' : 'appservice',
-        slot,
-        productionPhrase
-      };
-=======
       const request = publicationRequest();
       request.context = resourceContext(destination);
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
       const operation = await client.startPublication(request);
       dispatch({ type: 'add-operation', operation });
       if (profile.trim() && $appState.environment.account && $appState.environment.tenant) {
@@ -183,24 +175,16 @@
     {:else if step === 2}
       <section><h3>Destino y entorno</h3><p>La identidad, suscripción, ranura y compatibilidad se vuelven a validar al iniciar.</p><div class="form-grid"><label>Cuenta<input disabled value={destination?.account ?? ''} /></label><label>Suscripción<input disabled value={destination?.subscription ?? ''} /></label><label>Grupo<input disabled value={destination?.resourceGroup ?? ''} /></label><label>Servicio<input disabled value={destination?.name ?? ''} /></label><label>Ranura<input bind:value={slot} placeholder="Vacío para la principal" readonly={Boolean(savedProfile)} /></label><label>Entorno<input disabled value={destination?.environment ?? 'Sin especificar'} /></label></div><div class="warning-note"><Icon name="warning" size={18} /> Revisa el destino completo. La publicación sustituirá contenido en la ranura indicada.</div></section>
     {:else if step === 3}
-<<<<<<< HEAD
-      <section><h3>Compilación</h3><p>Go deriva una compilación segura de los manifiestos. La interfaz no construye ni ejecuta texto libre.</p><label>Estrategia revisable<input readonly value="Derivada del manifiesto y del servicio de destino" /></label><div class="form-grid"><label>Plataforma<select><option>Linux</option></select></label><label>Arquitectura<select><option>amd64</option></select></label><label>Directorio de trabajo<input readonly value={projectPath} /></label><label>Salida<input readonly value="Carpeta privada de publicación" /></label></div><div class="manifest"><div><span>Manifesto</span><strong>Se calcula al preparar</strong></div><code>Los archivos se leen tras compilar y verificar la salida.</code><small>Excluido: .git, .env*, node_modules, credenciales, *.log</small></div></section>
-=======
       <section><h3>Compilación</h3><p>Go deriva una compilación segura de los manifiestos. La interfaz no construye ni ejecuta texto libre.</p><label>Estrategia revisable<input readonly value={buildReview?.tecnologia ?? 'Derivando…'} /></label><div class="form-grid"><label>Plataforma<select><option>Linux</option></select></label><label>Arquitectura<select><option>amd64</option></select></label><label>Directorio de trabajo<input readonly value={projectPath} /></label><label>Salida<input readonly value={buildReview?.salida ?? 'Carpeta privada de publicación'} /></label></div><div class="manifest"><div><span>Pasos validados</span><strong>{buildReview?.requiereScript ? 'Incluye script del proyecto' : 'Binarios tipados'}</strong></div>{#each buildReview?.pasos ?? [] as paso}<code>{paso}</code>{/each}<small>Huella: {buildReview?.huella}</small><small>Excluido: .git, .env*, node_modules, credenciales, *.log</small></div><div class="warning-note"><Icon name="warning" size={18} /> {buildReview?.limitacionSandbox ?? ''}</div></section>
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
     {:else}
-      <section><h3>Resumen de publicación</h3><div class="review-cards"><article><span class="card-icon"><Icon name="folder" size={27} /></span><h4>Proyecto local</h4><strong>{technology} · {projectPath}</strong><p>Linux / amd64</p></article><article><span class="card-icon"><Icon name="globe" size={27} /></span><h4>Destino en Azure</h4><strong>{destination?.name}</strong><a href={destination?.url} target="_blank" rel="noreferrer">{destination?.url ?? 'URL no disponible'}</a><p>{destination?.subscription} · {destination?.resourceGroup}</p></article></div><label>Verificación <select bind:value={verificationPath}><option>/salud</option><option>/health</option><option>/</option></select></label><div class="review-options"><label><input type="checkbox" bind:checked={verify} /> Verificar {verificationPath} después de publicar</label><label><input type="checkbox" bind:checked={reviewed} /> He revisado origen, destino, contexto y reemplazo del servicio.</label>{#if reinforced}<label class="profile-field">Confirmación reforzada<input bind:value={productionPhrase} placeholder={expectedPhrase} /></label>{/if}<label class="profile-field">Guardar como perfil<input bind:value={profile} /></label></div><div class="warning-note"><Icon name="warning" size={20} /> La publicación sustituirá contenido en el destino del perfil o del recurso seleccionado. No se asume que exista una versión anterior recuperable.</div></section>
+      <section><h3>Resumen de publicación</h3><div class="review-cards"><article><span class="card-icon"><Icon name="folder" size={27} /></span><h4>Proyecto local</h4><strong>{technology} · {projectPath}</strong><p>Linux / amd64</p></article><article><span class="card-icon"><Icon name="globe" size={27} /></span><h4>Destino en Azure</h4><strong>{destination?.name}</strong><button class="link-like" type="button" disabled={!destination?.url} onclick={openDestination}>{destination?.url ?? 'URL no disponible'}</button><p>{destination?.subscription} · {destination?.resourceGroup}</p></article></div><label>Verificación <select bind:value={verificationPath}><option>/salud</option><option>/health</option><option>/</option></select></label><div class="review-options"><label><input type="checkbox" bind:checked={verify} /> Verificar {verificationPath} después de publicar</label><label><input type="checkbox" bind:checked={reviewed} /> He revisado origen, destino, contexto y reemplazo del servicio.</label>{#if reinforced}<label class="profile-field">Confirmación reforzada<input bind:value={productionPhrase} placeholder={expectedPhrase} /></label>{/if}<label class="profile-field">Guardar como perfil<input bind:value={profile} /></label></div><div class="warning-note"><Icon name="warning" size={20} /> La publicación sustituirá contenido en el destino del perfil o del recurso seleccionado. No se asume que exista una versión anterior recuperable.</div></section>
     {/if}
   </div>
   <div slot="footer">
     <button class="button" type="button" disabled={step === 1} onclick={() => step -= 1}><Icon name="arrow-right" size={17} /> Atrás</button>
     <span class="footer-spacer"></span>
     <button class="button" type="button" onclick={() => dispatch({ type: 'close-dialog' })}>Cancelar</button>
-<<<<<<< HEAD
-    {#if step < 4}<button class="button primary" type="button" disabled={destinationUnavailable} onclick={next}>Siguiente <Icon name="arrow-right" size={17} /></button>{:else}<button class="button primary" type="button" disabled={!destination || !reviewed || busy || (reinforced && productionPhrase !== expectedPhrase)} onclick={publish}><Icon name="upload" size={17} /> {busy ? 'Preparando…' : 'Publicar ahora'}</button>{/if}
-=======
     {#if step < 4}<button class="button primary" type="button" disabled={destinationUnavailable || reviewing} onclick={next}>{reviewing ? 'Revisando…' : 'Siguiente'} <Icon name="arrow-right" size={17} /></button>{:else}<button class="button primary" type="button" disabled={!destination || !reviewed || !buildReview || busy || (reinforced && productionPhrase !== expectedPhrase)} onclick={publish}><Icon name="upload" size={17} /> {busy ? 'Preparando…' : 'Publicar ahora'}</button>{/if}
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
   </div>
 </Modal>
 

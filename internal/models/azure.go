@@ -56,6 +56,8 @@ type ContextoAzure struct {
 	SuscripcionID string `json:"suscripcionId"`
 	Grupo         string `json:"grupo,omitempty"`
 	RecursoID     string `json:"recursoId,omitempty"`
+	TipoRecurso   string `json:"resourceType,omitempty"`
+	KindRecurso   string `json:"resourceKind,omitempty"`
 	Entorno       string `json:"entorno,omitempty"`
 }
 
@@ -113,15 +115,34 @@ type Capacidad struct {
 }
 
 func IDFamilia(tipo string) string {
-	tipo = strings.ToLower(tipo)
+	tipo = strings.ToLower(strings.TrimSpace(tipo))
 	switch {
 	case tipo == "microsoft.resources/resourcegroups":
 		return "grupos"
-	case strings.HasPrefix(tipo, "microsoft.web/sites"):
-		if strings.Contains(tipo, "function") {
+	case tipo == "microsoft.web/sites", strings.HasPrefix(tipo, "microsoft.web/sites/"):
+		partes := strings.Split(tipo, "/")
+		for _, parte := range partes[2:] {
+			segmentos := strings.Split(parte, ",")
+			for _, segmento := range segmentos {
+				if segmento == "functionapp" {
+					return "functions"
+				}
+			}
+		}
+		for _, parte := range partes[2:] {
+			for _, segmento := range strings.Split(parte, ",") {
+				if segmento == "app" {
+					return "appservice"
+				}
+			}
+		}
+		if tipo == "microsoft.web/sites" {
+			return "appservice"
+		}
+		if strings.HasPrefix(tipo, "microsoft.web/sites/functionapp") {
 			return "functions"
 		}
-		return "appservice"
+		return "desconocido"
 	case strings.HasPrefix(tipo, "microsoft.app/containerapps"):
 		return "containerapps"
 	case strings.HasPrefix(tipo, "microsoft.storage/"):

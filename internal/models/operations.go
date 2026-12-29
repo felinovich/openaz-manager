@@ -64,6 +64,7 @@ type TrabajoSnapshot struct {
 	Porcentaje     *float64      `json:"porcentaje,omitempty"`
 	Bytes          int64         `json:"bytes,omitempty"`
 	TotalBytes     int64         `json:"totalBytes,omitempty"`
+	Advertencias   []Problema    `json:"advertencias,omitempty"`
 	Mensaje        string        `json:"mensaje,omitempty"`
 	Problema       *Problema     `json:"problema,omitempty"`
 	CreadoUTC      time.Time     `json:"creadoUtc"`

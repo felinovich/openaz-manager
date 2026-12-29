@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import type {
-<<<<<<< HEAD
-  AzureResource,
-=======
   BuildReview,
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
   AppSetting,
   CostSummary,
   Environment,
@@ -22,10 +18,7 @@ import type {
   QueryRequest,
   QueryResult,
   ResourceContext,
-<<<<<<< HEAD
-=======
   ResourceInventory,
->>>>>>> 40f2606 (Implementar pruebas para la funcionalidad de Kudu y la configuración de aplicaciones en Azure)
   SettingsUpdate
 } from './types';
 
@@ -51,6 +44,14 @@ export class WailsClient implements OpenAzClient {
 
   logout(account: string): Promise<void> {
     return this.app().Logout(account);
+  }
+
+  listAzureOptions() {
+    return this.app().ListAzureOptions();
+  }
+
+  selectSubscription(id: string): Promise<Environment> {
+    return this.app().SelectSubscription(id);
   }
 
   runQuery(request: QueryRequest): Promise<QueryResult> {
@@ -83,6 +84,18 @@ export class WailsClient implements OpenAzClient {
 
   cancelOperation(id: string): Promise<Operation> {
     return this.app().CancelOperation(id);
+  }
+
+  listOperations(): Promise<Operation[]> {
+    return this.app().ListOperations();
+  }
+
+  listCapabilities(context: ResourceContext) {
+    return this.app().ListCapabilities(context);
+  }
+
+  openExternalURL(url: string, context: ResourceContext): Promise<void> {
+    return this.app().OpenExternalURL(url, context);
   }
 
   listLogs(context: ResourceContext): Promise<LogEntry[]> {

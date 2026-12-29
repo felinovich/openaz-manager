@@ -24,7 +24,7 @@ export interface Transfer {
   name: string;
   size: number;
   direction: 'subida' | 'descarga';
-  progress: number;
+  progress?: number;
   state: 'preparando' | 'en curso' | 'completado' | 'error';
 }
 
@@ -114,6 +114,7 @@ export const initialState: AppState = {
 export type AppAction =
   | { type: 'environment-loaded'; environment: Environment; resources: AzureResource[] }
   | { type: 'select-resource'; id: string }
+  | { type: 'replace-resource'; resource: AzureResource }
   | { type: 'select-tab'; tab: MainTab }
   | { type: 'select-panel'; tab: PanelTab }
   | { type: 'toggle-favorite'; id: string }
@@ -131,22 +132,27 @@ export type AppAction =
   | { type: 'set-message'; message: string | null }
   | { type: 'add-operation'; operation: Operation }
   | { type: 'replace-operation'; operation: Operation }
+  | { type: 'set-operations'; operations: Operation[] }
   | { type: 'set-active-operation'; id: string }
   | { type: 'set-publication-profile'; profile: PublicationProfile | null }
   | { type: 'set-logs'; logs: LogEntry[] }
   | { type: 'set-metric'; metric: 'cpu' | 'memory' | 'requests' | 'errors'; series: MetricSeries }
   | { type: 'set-costs'; costs: CostSummary }
   | { type: 'add-transfer'; transfer: Transfer }
-  | { type: 'set-transfer'; id: string; progress: number; state: Transfer['state'] }
+  | { type: 'set-transfer'; id: string; progress?: number; state: Transfer['state'] }
   | { type: 'set-theme'; theme: Theme }
   | { type: 'set-compact'; compact: boolean }
   | { type: 'set-notifications'; enabled: boolean }
   | { type: 'set-autoscroll'; enabled: boolean }
-  | { type: 'set-error'; error: ErrorDetail | null };
+  | { type: 'set-error'; error: ErrorDetail | null }
+  | { type: 'clear-context'; environment: Environment };
 
 export function reduceApp(state: AppState, action: AppAction): AppState {
   switch (action.type) {
-    case 'environment-loaded':
+    case 'environment-loaded': {
+      const contextChanged = state.environment.subscriptionId !== action.environment.subscriptionId ||
+        state.environment.account !== action.environment.account ||
+        state.environment.tenant !== action.environment.tenant;
       return {
         ...state,
         ready: true,
@@ -156,16 +162,37 @@ export function reduceApp(state: AppState, action: AppAction): AppState {
         selectedResourceId: action.resources.some((item) => item.id === state.selectedResourceId)
           ? state.selectedResourceId
           : action.resources[0]?.id ?? null,
-        recent: action.resources[0] ? [action.resources[0].id] : []
+        favorites: contextChanged ? [] : state.favorites,
+        recent: contextChanged ? [] : state.recent,
+        localFiles: contextChanged ? [] : state.localFiles,
+        remoteFiles: contextChanged ? [] : state.remoteFiles,
+        selectedLocal: contextChanged ? [] : state.selectedLocal,
+        selectedRemote: contextChanged ? [] : state.selectedRemote,
+        logs: contextChanged ? [] : state.logs,
+        metrics: contextChanged
+          ? { cpu: null, memory: null, requests: null, errors: null }
+          : state.metrics,
+        costs: contextChanged ? null : state.costs
       };
+    }
     case 'select-resource': {
       if (!state.resources.some((item) => item.id === action.id)) return state;
       return {
         ...state,
         selectedResourceId: action.id,
-        recent: [action.id, ...state.recent.filter((id) => id !== action.id)].slice(0, 5)
+        recent: [action.id, ...state.recent.filter((id) => id !== action.id)].slice(0, 5),
+        localFiles: [], remoteFiles: [], selectedLocal: [], selectedRemote: [],
+        logs: [], metrics: { cpu: null, memory: null, requests: null, errors: null },
+        costs: null
       };
     }
+    case 'replace-resource':
+      return {
+        ...state,
+        resources: state.resources.map((resource) =>
+          resource.id === action.resource.id ? action.resource : resource
+        )
+      };
     case 'select-tab':
       return { ...state, mainTab: action.tab };
     case 'select-panel':
@@ -221,6 +248,14 @@ export function reduceApp(state: AppState, action: AppAction): AppState {
         ...state,
         operations: state.operations.map((item) => (item.id === action.operation.id ? action.operation : item))
       };
+    case 'set-operations':
+      return {
+        ...state,
+        operations: action.operations,
+        activeOperationId: action.operations.find((operation) =>
+          operation.state === 'queued' || operation.state === 'running'
+        )?.id ?? null
+      };
     case 'set-active-operation':
       return { ...state, activeOperationId: action.id };
     case 'set-publication-profile':
@@ -252,6 +287,14 @@ export function reduceApp(state: AppState, action: AppAction): AppState {
       return { ...state, autoScroll: action.enabled };
     case 'set-error':
       return { ...state, error: action.error, dialog: action.error ? 'error' : state.dialog };
+    case 'clear-context':
+      return {
+        ...initialState,
+        environment: action.environment,
+        ready: true,
+        loading: false,
+        message: 'Se limpió el contexto visible tras cerrar la sesión compartida de Azure CLI.'
+      };
   }
 }
 
@@ -277,6 +320,18 @@ export function resourceContext(resource: AzureResource): ResourceContext {
     subscriptionId: resource.subscriptionId,
     resourceGroup: resource.resourceGroup,
     resourceId: resource.id,
+    resourceType: resource.type,
+    resourceKind: resource.runtime,
     environment: resource.environment
+  };
+}
+
+export function resourceDataScope(family: ResourceFamily): {
+  appService: boolean;
+  costs: boolean;
+} {
+  return {
+    appService: family === 'App Services' || family === 'Functions',
+    costs: true
   };
 }

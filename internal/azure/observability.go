@@ -90,6 +90,22 @@ func (c *Cliente) CostesUI(ctx context.Context, contexto models.UIResourceContex
 	}
 	hasta := time.Now().UTC()
 	desde := time.Date(hasta.Year(), hasta.Month()-1, 1, 0, 0, 0, 0, time.UTC)
+	dataset := map[string]any{
+		"granularity": "Monthly",
+		"aggregation": map[string]any{
+			"costeTotal": map[string]string{"name": "Cost", "function": "Sum"},
+		},
+		"grouping": []map[string]string{
+			{"type": "Dimension", "name": "ResourceGroupName"},
+		},
+	}
+	if strings.TrimSpace(contexto.ResourceGroup) != "" {
+		dataset["filter"] = map[string]any{
+			"dimensions": map[string]any{
+				"name": "ResourceGroupName", "operator": "In", "values": []string{contexto.ResourceGroup},
+			},
+		}
+	}
 	cuerpo := map[string]any{
 		"type":      "ActualCost",
 		"timeframe": "Custom",
@@ -97,29 +113,23 @@ func (c *Cliente) CostesUI(ctx context.Context, contexto models.UIResourceContex
 			"from": desde.Format("2006-01-02"),
 			"to":   hasta.Format("2006-01-02"),
 		},
-		"dataset": map[string]any{
-			"granularity": "Monthly",
-			"aggregation": map[string]any{
-				"costeTotal": map[string]string{"name": "Cost", "function": "Sum"},
-			},
-			"grouping": []map[string]string{
-				{"type": "Dimension", "name": "ResourceGroupName"},
-			},
-			"filter": map[string]any{
-				"dimensions": map[string]any{
-					"name": "ResourceGroupName", "operator": "In", "values": []string{contexto.ResourceGroup},
-				},
-			},
-		},
+		"dataset": dataset,
 	}
 	datos, err := json.Marshal(cuerpo)
 	if err != nil {
 		return models.UICostSummary{}, err
 	}
-	endpoint := fmt.Sprintf(
-		"https://management.azure.com/subscriptions/%s/providers/Microsoft.CostManagement/query?api-version=2024-08-01",
+	cloud, err := nubeActiva(ctx, c.Runner)
+	if err != nil {
+		return models.UICostSummary{}, err
+	}
+	endpoint, err := endpointResourceManager(cloud, fmt.Sprintf(
+		"subscriptions/%s/providers/Microsoft.CostManagement/query?api-version=2024-08-01",
 		contexto.SubscriptionID,
-	)
+	))
+	if err != nil {
+		return models.UICostSummary{}, err
+	}
 	var respuesta struct {
 		Properties struct {
 			Columns []struct {
@@ -189,7 +199,10 @@ func (c *Cliente) CostesUI(ctx context.Context, contexto models.UIResourceContex
 }
 
 func (c *Cliente) RegistrosUI(ctx context.Context, contexto models.UIResourceContext) ([]models.UILogEntry, error) {
-	familia := familiaID(contexto.ResourceID)
+	familia, err := ClasificarContexto(contexto.Azure())
+	if err != nil {
+		return nil, err
+	}
 	comando := []string{}
 	switch familia {
 	case "appservice":
@@ -260,10 +273,28 @@ func (c *Cliente) ConsultaSegura(ctx context.Context, req models.UIQueryRequest)
 		if err := req.Context.Azure().Validar(); err != nil {
 			return models.UIQueryResult{}, err
 		}
+		familia, err := ClasificarContexto(req.Context.Azure())
+		if err != nil {
+			return models.UIQueryResult{}, err
+		}
+		comando := "webapp"
+		if familia == "functions" {
+			comando = "functionapp"
+		} else if familia != "appservice" {
+			return models.UIQueryResult{}, models.NuevoError(
+				"consulta_no_admitida",
+				"La consulta seleccionada requiere un recurso App Service o Functions.",
+				nil,
+				false,
+			)
+		}
 		args = []string{
-			"webapp", "show", "--subscription", req.Context.SubscriptionID,
-			"--resource-group", req.Context.ResourceGroup, "--name", ultimoID(req.Context.ResourceID),
+			comando, "show", "--subscription", req.Context.SubscriptionID,
+			"--resource-group", req.Context.ResourceGroup, "--name", nombreApp(req.Context.ResourceID),
 			"--output", "json", "--only-show-errors",
+		}
+		if ranura := ranuraApp(req.Context.ResourceID); ranura != "" {
+			args = append(args, "--slot", ranura)
 		}
 	default:
 		return models.UIQueryResult{}, models.NuevoError(
@@ -346,18 +377,6 @@ func textoFila(fila []any, indice int) string {
 		return ""
 	}
 	return fmt.Sprint(fila[indice])
-}
-
-func familiaID(id string) string {
-	normalizado := strings.ToLower(id)
-	switch {
-	case strings.Contains(normalizado, "/microsoft.web/sites") && strings.Contains(normalizado, "function"):
-		return "functions"
-	case strings.Contains(normalizado, "/microsoft.web/sites"):
-		return "appservice"
-	default:
-		return "desconocido"
-	}
 }
 
 func ultimoID(id string) string {
