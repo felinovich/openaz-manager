@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+package jobs
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/felinovich/openaz-manager/internal/azure"
+	"github.com/felinovich/openaz-manager/internal/models"
+)
+
+type adaptadorFalso struct {
+	inicio chan struct{}
+}
+
+func (a *adaptadorFalso) Familia() string                 { return "falso" }
+func (a *adaptadorFalso) Capacidades() []models.Capacidad { return nil }
+func (a *adaptadorFalso) Listar(context.Context, models.ContextoAzure, models.PaginaRequest) (models.Pagina[models.Recurso], error) {
+	return models.Pagina[models.Recurso]{}, nil
+}
+func (a *adaptadorFalso) Preparar(models.OperacionRequest) (models.Impacto, []string, error) {
+	return models.Impacto{Descripcion: "Prueba"}, []string{"version"}, nil
+}
+func (a *adaptadorFalso) Ejecutar(ctx context.Context, _ models.OperacionRequest) error {
+	select {
+	case a.inicio <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestIniciarExigeConfirmacionExplicitaYUnSoloUso(t *testing.T) {
+	fake := &adaptadorFalso{inicio: make(chan struct{}, 1)}
+	motor := Nuevo(map[string]azure.Adaptador{"falso": fake}, nil)
+	req := models.OperacionRequest{
+		Accion: "crear", Familia: "falso",
+		Contexto: models.ContextoAzure{SuscripcionID: "sub"},
+	}
+	plan, err := motor.Preparar(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := motor.Iniciar(context.Background(), models.IniciarOperacionRequest{
+		PlanID: plan.ID, TokenConfirmacion: plan.TokenConfirmacion,
+	}); err == nil {
+		t.Fatal("la operación se ejecutó sin confirmación")
+	}
+	// El plan inválido se consume y no puede reutilizarse.
+	if _, err := motor.Iniciar(context.Background(), models.IniciarOperacionRequest{
+		PlanID: plan.ID, TokenConfirmacion: plan.TokenConfirmacion, Confirmado: true,
+	}); err == nil {
+		t.Fatal("se reutilizó un plan rechazado")
+	}
+}
+
+func TestCancelarMarcaIncierreLocalAntesDeCompletar(t *testing.T) {
+	fake := &adaptadorFalso{inicio: make(chan struct{}, 1)}
+	motor := Nuevo(map[string]azure.Adaptador{"falso": fake}, nil)
+	plan, err := motor.Preparar(models.OperacionRequest{
+		Accion: "crear", Familia: "falso", Contexto: models.ContextoAzure{SuscripcionID: "sub"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trabajo, err := motor.Iniciar(context.Background(), models.IniciarOperacionRequest{
+		PlanID: plan.ID, TokenConfirmacion: plan.TokenConfirmacion, Confirmado: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-fake.inicio:
+	case <-time.After(time.Second):
+		t.Fatal("la operación no inició")
+	}
+	estado, err := motor.Cancelar(trabajo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if estado.Estado != models.TrabajoCancelacionPedida {
+		t.Fatalf("estado esperado cancelación solicitada, fue %s", estado.Estado)
+	}
+	for {
+		final, _ := motor.Snapshot(trabajo.ID)
+		if final.Estado != models.TrabajoEjecutando && final.Estado != models.TrabajoCancelacionPedida {
+			if !errors.Is(context.Canceled, context.Canceled) || final.Estado != models.TrabajoEstadoIncierto {
+				t.Fatalf("estado final incorrecto: %s", final.Estado)
+			}
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}

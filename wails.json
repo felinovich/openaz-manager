@@ -1,0 +1,23 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "OpenAz Manager",
+  "outputfilename": "openaz-manager",
+  "frontend:dir": "frontend",
+  "frontend:install": "npm ci",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "wailsjsdir": "./frontend/src/lib",
+  "assetdir": "./frontend/build",
+  "reloaddirs": "internal,frontend/src",
+  "info": {
+    "companyName": "Felmabit",
+    "productName": "OpenAz Manager",
+    "productVersion": "0.1.0",
+    "copyright": "Copyright (c) 2026 Felmabit",
+    "comments": "Gestor de Azure de escritorio, libre y no oficial."
+  },
+  "author": {
+    "name": "Felmabit"
+  }
+}

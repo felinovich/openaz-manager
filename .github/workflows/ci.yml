@@ -1,0 +1,52 @@
+name: Verificación multiplataforma
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Dependencias del sistema (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc libgtk-3-dev libwebkit2gtk-4.0-dev
+      - name: Instalar Wails 2
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
+      - name: Instalar interfaz
+        run: npm --prefix frontend ci
+      - name: Comprobar interfaz
+        run: |
+          npm --prefix frontend run check
+          npm --prefix frontend test
+          npm --prefix frontend run build
+      - name: Comprobar Go
+        run: |
+          go test ./...
+          go vet ./...
+      - name: Compilar escritorio
+        run: wails build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openaz-manager-${{ matrix.os }}
+          path: build/bin/**
+          if-no-files-found: error

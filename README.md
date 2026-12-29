@@ -1,1 +1,156 @@
-# openaz-manager
+# OpenAz Manager
+
+OpenAz Manager es un gestor gráfico local, libre y no oficial para Microsoft
+Azure, creado por **Felmabit**. Usa Go y Wails 2 para la lógica privilegiada,
+SvelteKit con salida estática para la interfaz y SQLite para estado privado.
+Azure CLI (`az`) es el motor local de las integraciones con Azure.
+
+La aplicación instalada no necesita Node.js ni un servidor web. Los datos de
+demostración están aislados, rotulados y nunca se presentan como una suscripción
+real.
+
+## Contenido
+
+- [Encargo completo](PROMPT.md) y [reglas de implementación](AGENTS.md)
+- [Interfaz y referencias](DESIGN.md)
+- [Funciones y comportamiento](docs/funciones.md)
+- [Arquitectura e integraciones](docs/arquitectura.md)
+- [Preparación y distribución](docs/instalacion.md)
+- [Pruebas de aceptación](docs/pruebas.md)
+- [Verificación ejecutada](VERIFICACION.md)
+- [Manual de usuario](docs/manual.md)
+- [Licencias de terceros](THIRD_PARTY_NOTICES.md)
+- [Licencia GPL v3](LICENSE)
+
+## Abrir el programa
+
+La interfaz puede comprobarse sin cuenta Azure:
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+El navegador de desarrollo habilita explícitamente el modo **Demostración
+local**. Para ejecutar la aplicación de escritorio:
+
+```sh
+npm --prefix frontend run build
+go run .
+```
+
+Para abrir un binario ya compilado:
+
+```sh
+# macOS
+open build/bin/OpenAz\ Manager.app
+
+# Linux
+./build/bin/openaz-manager
+
+# Windows (PowerShell)
+.\build\bin\openaz-manager.exe
+```
+
+La ubicación real de los artefactos se registra en `VERIFICACION.md`.
+
+## Uso real con Azure
+
+1. Instale [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)
+   y compruebe `az version`.
+2. Abra OpenAz Manager. En **Inicio** pulse **Iniciar sesión**; el flujo interactivo
+   de `az login` sigue siendo propiedad de Azure CLI.
+3. Elija cuenta, directorio y suscripción. Los recursos conservan sus
+   identificadores completos; nombres iguales en suscripciones diferentes no se
+   mezclan.
+4. Revise el destino y el impacto antes de confirmar una acción. Eliminar un
+   grupo exige escribir su nombre exacto.
+5. Use **Publicar** para detectar el proyecto, preparar el destino, revisar el
+   paquete y confirmar explícitamente.
+
+Las sesiones se comparten con Azure CLI. Cerrar sesión afecta otras aplicaciones
+que usen esa CLI local y la aplicación lo advierte antes de la acción.
+
+## Desarrollo
+
+Requisitos fijados: Go conforme a `go.mod`, Node.js 22, npm conforme al
+`package-lock.json` y Wails 2.10.2.
+
+```sh
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.10.2
+npm --prefix frontend ci
+npm --prefix frontend run check
+npm --prefix frontend test
+npm --prefix frontend run build
+go test ./...
+go vet ./...
+GOTOOLCHAIN=go1.25.8 wails build
+```
+
+También puede ejecutar `make check` y `make build`. En Linux instale las
+dependencias nativas indicadas por `wails doctor`; si el sistema usa WebKitGTK
+4.1, ejecute `wails dev -tags webkit2_41` y
+`wails build -tags webkit2_41`. No se instala ninguna extensión de Azure CLI
+sin confirmación.
+
+Durante desarrollo, `wails dev` integra la salida estática y los enlaces Go a
+TypeScript. Los enlaces bajo `frontend/src/lib/wailsjs` son generados por Wails y
+no se editan manualmente.
+
+## Arquitectura de seguridad
+
+- El navegador solo recibe métodos tipados y operaciones de alcance limitado.
+- No existe una consola del sistema ni ejecución arbitraria desde la interfaz.
+- Azure CLI se invoca con `os/exec` y argumentos separados; no hay interpolación
+  en `cmd`, PowerShell o un shell.
+- Las escrituras requieren una confirmación emitida por el usuario. Las pruebas
+  sustituyen `az` por un ejecutable local y bloquean el acceso real.
+- SQLite guarda metadatos, no tokens, claves, SAS, cadenas de conexión ni valores
+  privados.
+- Las rutas locales y remotas se validan dentro de una raíz autorizada.
+- La vista previa no ejecuta HTML ni contenido remoto.
+- Enlaces externos y una terminal SSH opcional se abren únicamente mediante
+  adaptadores del sistema verificado.
+
+## Estado y datos locales
+
+La base se crea en el directorio privado de configuración del sistema:
+
+- macOS: `~/Library/Application Support/OpenAz Manager/`
+- Linux: `$XDG_CONFIG_HOME/openaz-manager/` o `~/.config/openaz-manager/`
+- Windows: `%APPDATA%\\OpenAz Manager\\`
+
+El archivo contiene preferencias, favoritos, recientes, perfiles sin
+credenciales e historial limitado de operaciones. No borre la caché de Azure
+CLI para recuperar una cuenta; use el flujo de cierre o inicio de sesión.
+
+## Pruebas
+
+Las pruebas automáticas usan dobles locales y datos sintéticos. Nunca deben
+generar cargos ni modificar Azure. Los casos de aceptación y sus limitaciones
+están documentados en `VERIFICACION.md`; una prueba simulada no acredita
+conectividad, permisos ni funcionamiento de un servicio real.
+
+## Distribución
+
+GitHub Actions compila de forma nativa en Windows, macOS y Linux. La matriz no
+publica versiones ni despliega infraestructura. Los binarios locales se
+encuentran en `build/bin/`. La firma de código, notarización y publicación de
+paquetes no están automatizadas y quedan como trabajo previo a una entrega
+pública.
+
+## Licencia
+
+Código propio bajo SPDX `GPL-3.0-only`; consulte `LICENSE`. Dependencias y
+atribuciones en `THIRD_PARTY_NOTICES.md`. Microsoft Azure, Azure CLI y sus
+marcas pertenecen a sus titulares. OpenAz Manager no es un producto oficial de
+Microsoft.
+
+## Referencias de diseño originales
+
+Las capturas permanecen fuera del ejecutable y conservan el historial de diseño:
+
+![Resumen](referencias/resumen.png)
+![Archivos](referencias/archivos.png)
+![Publicación](referencias/publicacion.png)
+![Progreso](referencias/progreso.png)
