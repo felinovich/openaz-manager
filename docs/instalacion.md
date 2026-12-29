@@ -30,6 +30,11 @@ Instala [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) par
 
 Desde la raíz, con go.mod, wails.json y frontend/package-lock.json ya generados. Para el primer desarrollo inicia wails dev y comprueba la generación de enlaces. Incluye en la automatización la generación de enlaces y de archivos estáticos antes de las pruebas que los necesiten.
 
+En Visual Studio Code, instala las extensiones recomendadas de Go y Svelte y
+ejecuta la tarea **OpenAz: instalar dependencias**. Después puedes pulsar `F5`
+para depurar el modo demo o la integración con Azure CLI, o ejecutar la tarea
+**OpenAz: desarrollar con Wails** para usar recarga durante el desarrollo.
+
 ~~~sh
 npm --prefix frontend ci
 wails dev

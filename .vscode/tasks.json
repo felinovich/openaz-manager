@@ -1,0 +1,178 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "OpenAz: instalar dependencias Go",
+      "type": "process",
+      "command": "go",
+      "args": [
+        "mod",
+        "download"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "OpenAz: instalar dependencias frontend",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "--prefix",
+        "frontend",
+        "ci"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "windows": {
+        "command": "npm.cmd"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "OpenAz: instalar dependencias",
+      "dependsOrder": "parallel",
+      "dependsOn": [
+        "OpenAz: instalar dependencias Go",
+        "OpenAz: instalar dependencias frontend"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "OpenAz: compilar interfaz",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "--prefix",
+        "frontend",
+        "run",
+        "build"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "windows": {
+        "command": "npm.cmd"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "OpenAz: desarrollar con Wails",
+      "type": "process",
+      "command": "go",
+      "args": [
+        "run",
+        "github.com/wailsapp/wails/v2/cmd/wails@v2.17.6",
+        "dev"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "GOTOOLCHAIN": "go1.27.5"
+        }
+      },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "OpenAz: comprobar frontend",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "--prefix",
+        "frontend",
+        "run",
+        "check"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "windows": {
+        "command": "npm.cmd"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "OpenAz: probar frontend",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "--prefix",
+        "frontend",
+        "test"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "windows": {
+        "command": "npm.cmd"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "OpenAz: probar Go",
+      "type": "process",
+      "command": "go",
+      "args": [
+        "test",
+        "./..."
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [
+        "$go"
+      ]
+    },
+    {
+      "label": "OpenAz: comprobar Go",
+      "type": "process",
+      "command": "go",
+      "args": [
+        "vet",
+        "./..."
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [
+        "$go"
+      ]
+    },
+    {
+      "label": "OpenAz: comprobar proyecto",
+      "dependsOrder": "parallel",
+      "dependsOn": [
+        "OpenAz: comprobar frontend",
+        "OpenAz: probar frontend",
+        "OpenAz: probar Go",
+        "OpenAz: comprobar Go"
+      ],
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "OpenAz: compilar aplicación",
+      "type": "process",
+      "command": "go",
+      "args": [
+        "run",
+        "github.com/wailsapp/wails/v2/cmd/wails@v2.17.6",
+        "build"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "GOTOOLCHAIN": "go1.27.5"
+        }
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}

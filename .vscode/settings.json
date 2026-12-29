@@ -1,0 +1,9 @@
+{
+  "typescript.tsdk": "frontend/node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+  "files.watcherExclude": {
+    "**/.svelte-kit/**": true,
+    "**/frontend/build/**": true,
+    "**/build/bin/**": true
+  }
+}

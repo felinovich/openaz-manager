@@ -1,0 +1,31 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "OpenAz: depurar en modo demo",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${workspaceFolder}",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "OPENAZ_DEMO": "1"
+      },
+      "preLaunchTask": "OpenAz: compilar interfaz",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "OpenAz: depurar con Azure CLI local",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${workspaceFolder}",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "OPENAZ_DEMO": "0"
+      },
+      "preLaunchTask": "OpenAz: compilar interfaz",
+      "console": "integratedTerminal"
+    }
+  ]
+}

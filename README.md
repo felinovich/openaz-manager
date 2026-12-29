@@ -93,6 +93,19 @@ dependencias nativas indicadas por `wails doctor`; si el sistema usa WebKitGTK
 `wails build -tags webkit2_41`. No se instala ninguna extensión de Azure CLI
 sin confirmación.
 
+### Visual Studio Code
+
+Instale las extensiones recomendadas de Go y Svelte. Antes del primer uso,
+ejecute **Tareas: Ejecutar tarea > OpenAz: instalar dependencias**.
+
+- Pulse `F5` y seleccione **OpenAz: depurar en modo demo** para ejecutar sin
+  conectarse ni modificar Azure.
+- Seleccione **OpenAz: depurar con Azure CLI local** para usar la sesión local
+  de Azure CLI. Las operaciones que pueden modificar Azure conservan la
+  confirmación explícita de la aplicación.
+- Use **OpenAz: desarrollar con Wails** para recarga durante desarrollo.
+- Use **OpenAz: compilar aplicación** con `Ctrl/Cmd+Mayús+B`.
+
 Durante desarrollo, `wails dev` integra la salida estática y los enlaces Go a
 TypeScript. Los enlaces bajo `frontend/src/lib/wailsjs` son generados por Wails y
 no se editan manualmente.
