@@ -4,6 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { demoResources } from '../client/demo.test-fixture';
 import { initialState, reduceApp, resourceContext, resourceDataScope } from './app';
 import { capabilityRequest, capabilityResponseIsCurrent } from './capabilities';
+import { captureResourceLoad, resourceLoadResponseIsCurrent } from './resource-load';
+import {
+  operationEventIsForEnvironment,
+  operationFromJobUpdate
+} from './operation-events';
+import { creationResourceIdentity } from './creation';
 
 describe('estado de OpenAz Manager', () => {
   it('selecciona solo recursos existentes y conserva recientes sin duplicados', () => {
@@ -131,5 +137,91 @@ describe('estado de OpenAz Manager', () => {
     expect(capabilityResponseIsCurrent(solicitudA, 1, a)).toBe(true);
     expect(capabilityResponseIsCurrent(solicitudA, 2, b)).toBe(false);
     expect(capabilityResponseIsCurrent(solicitudA, 3, a)).toBe(false);
+  });
+  it('descarta cargas tardías aunque vuelva el mismo recurso', () => {
+    const [a, b] = demoResources;
+    const request = captureResourceLoad(a, 1);
+
+    expect(resourceLoadResponseIsCurrent(request, 1, a)).toBe(true);
+    expect(resourceLoadResponseIsCurrent(request, 2, a)).toBe(false);
+    expect(resourceLoadResponseIsCurrent(request, 1, b)).toBe(false);
+    expect(resourceLoadResponseIsCurrent(request, 1, { ...a })).toBe(true);
+  });
+
+  it('convierte eventos de trabajo y conserva una sola operación global', () => {
+    const event = {
+      tipo: 'jobs:update' as const,
+      fechaUtc: '2026-12-29T20:00:02Z',
+      trabajo: {
+        id: 'job-evento',
+        tipo: 'publish',
+        contexto: {
+          cuentaId: demoResources[0].account,
+          tenantId: demoResources[0].tenant,
+          suscripcionId: demoResources[0].subscriptionId,
+          recursoId: demoResources[0].id
+        },
+        estado: 'ejecutando',
+        hito: 'transferencia',
+        porcentaje: 64,
+        mensaje: 'Transferencia en curso.',
+        creadoUtc: '2026-12-29T20:00:00Z',
+        actualizadoUtc: '2026-12-29T20:00:02Z',
+        secuencia: 3
+      }
+    };
+    const operation = operationFromJobUpdate(event);
+    const environment = {
+      mode: 'wails' as const,
+      state: 'connected' as const,
+      account: demoResources[0].account,
+      tenant: demoResources[0].tenant,
+      subscriptionId: demoResources[0].subscriptionId,
+      message: 'Conectado'
+    };
+
+    expect(operation).toMatchObject({
+      id: 'job-evento',
+      state: 'running',
+      currentStep: 3,
+      progress: 64
+    });
+    expect(operationEventIsForEnvironment(event, environment)).toBe(true);
+    const withEvent = reduceApp(
+      reduceApp(initialState, { type: 'upsert-operation', operation: operation! }),
+      { type: 'upsert-operation', operation: operation! }
+    );
+    const loaded = reduceApp(withEvent, {
+      type: 'set-operations',
+      operations: [
+        { ...operation!, state: 'queued', sequence: 1 },
+        { ...operation!, state: 'queued', sequence: 1 }
+      ]
+    });
+    expect(loaded.operations).toHaveLength(1);
+    expect(loaded.operations[0].state).toBe('running');
+    expect(loaded.operations[0].events).toHaveLength(1);
+  });
+
+  it('mantiene Functions en un ID ARM de Microsoft.Web/sites con kind explícito', () => {
+    const identity = creationResourceIdentity(
+      'Functions',
+      'sub-prueba',
+      'rg-prueba',
+      'funcion-prueba'
+    );
+
+    expect(identity).toEqual({
+      type: 'Microsoft.Web/sites',
+      resourceKind: 'functionapp',
+      resourceId: '/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/funcion-prueba'
+    });
+    expect(identity?.resourceId).not.toContain('/sites/functionapp/');
+    expect(creationResourceIdentity(
+      'App Services',
+      'sub-prueba',
+      'rg-prueba',
+      'app-prueba'
+    )?.resourceKind).toBeUndefined();
   });
 });

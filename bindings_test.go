@@ -42,8 +42,11 @@ case "$1:$2" in
   resource:list) printf '[{"id":"/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/app-prueba","name":"app-prueba","type":"Microsoft.Web/sites","resourceGroup":"rg-prueba","location":"westeurope","kind":"app,linux","tags":{"environment":"Pruebas"}}]' ;;
   resource:show) if [ -n "$OPENAZ_RESOURCE_DELAY" ]; then sleep "$OPENAZ_RESOURCE_DELAY"; fi; if [ -n "$OPENAZ_RESOURCE_ERROR" ]; then echo 'detalle temporal no disponible' >&2; exit 3; fi; for argumento in "$@"; do case "$argumento" in */slots/staging) printf '{"id":"%s","name":"staging","type":"Microsoft.Web/sites/slots","resourceGroup":"rg-prueba","location":"westeurope","kind":"app,linux","tags":{"environment":"Pruebas"}}' "$argumento"; exit 0 ;; esac; done; printf '{"id":"/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/app-prueba","name":"app-prueba","type":"Microsoft.Web/sites","resourceGroup":"rg-prueba","location":"westeurope","kind":"app,linux","tags":{"environment":"Pruebas"}}' ;;
   webapp:start) if [ -n "$OPENAZ_OPERACION" ]; then printf '%s\n' "$@" > "$OPENAZ_OPERACION"; fi; printf '{}' ;;
+  webapp:create) if [ -n "$OPENAZ_OPERACION" ]; then printf '%s\n' "$@" > "$OPENAZ_OPERACION"; fi; printf '{}' ;;
   webapp:deploy) if [ -n "$OPENAZ_OPERACION" ]; then printf '%s\n' "$@" > "$OPENAZ_OPERACION"; fi; if [ -n "$OPENAZ_DEPLOY_DELAY" ]; then sleep "$OPENAZ_DEPLOY_DELAY"; fi; printf '{}' ;;
   webapp:show) printf '{"name":"app-prueba","state":"Running","defaultHostName":"app-prueba.example.invalid"}' ;;
+  functionapp:create) if [ -n "$OPENAZ_OPERACION" ]; then printf '%s\n' "$@" > "$OPENAZ_OPERACION"; fi; printf '{}' ;;
+  functionapp:show) printf '{"name":"funcion-prueba","state":"Running"}' ;;
   *) printf 'orden inesperada: %s %s\n' "$1" "$2" >&2; exit 2 ;;
 esac
 `
@@ -697,6 +700,79 @@ func TestCapacidadesOcultanAccionesDeEstadoPorFamilia(t *testing.T) {
 	}
 }
 
+func TestCreacionWebMantieneTipoARMYKindDeFamilia(t *testing.T) {
+	aplicacion, _ := appLocal(t)
+	base := models.UIResourceContext{
+		Account: "prueba@local.invalid", Tenant: "tenant-prueba",
+		Subscription: "Prueba", SubscriptionID: "sub-prueba",
+		ResourceGroup: "rg-prueba", ResourceType: "Microsoft.Web/sites",
+		Environment: "Pruebas",
+	}
+	esperados := []struct {
+		nombre, kind, familia string
+		payload               map[string]any
+	}{
+		{
+			nombre: "funcion-prueba", kind: "functionapp", familia: "functions",
+			payload: map[string]any{
+				"type": "Microsoft.Web/sites", "family": "functions",
+				"location": "westeurope", "storage-account": "storageprueba",
+				"runtime": "node",
+			},
+		},
+		{
+			nombre: "app-prueba", familia: "appservice",
+			payload: map[string]any{
+				"type": "Microsoft.Web/sites", "family": "appservice",
+				"location": "westeurope", "plan": "plan-prueba", "runtime": "NODE:22-lts",
+			},
+		},
+	}
+	for _, caso := range esperados {
+		contexto := base
+		contexto.ResourceID = fmt.Sprintf(
+			"/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/%s",
+			caso.nombre,
+		)
+		contexto.ResourceKind = caso.kind
+		caso.payload["confirmationPhrase"] = "CREAR " + caso.nombre
+		operacion, err := aplicacion.RunOperation(models.UIOperationRequest{
+			Kind: "create", Context: contexto, Payload: caso.payload,
+		})
+		if err != nil {
+			t.Fatalf("%s no preparó la creación: %v", caso.familia, err)
+		}
+		if operacion.Target != contexto.ResourceID {
+			t.Fatalf("destino ARM incorrecto para %s: %q", caso.familia, operacion.Target)
+		}
+		deadline := time.Now().Add(time.Second)
+		for operacion.State != "completed" && operacion.State != "failed" && time.Now().Before(deadline) {
+			operacion, err = aplicacion.GetOperation(operacion.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		if operacion.State != "completed" {
+			t.Fatalf("la creación local de %s no se verificó: %#v", caso.familia, operacion)
+		}
+	}
+
+	invalido := base
+	invalido.ResourceID = "/subscriptions/sub-prueba/resourceGroups/rg-prueba/providers/Microsoft.Web/sites/functionapp/funcion-prueba"
+	invalido.ResourceType = "Microsoft.Web/sites/functionapp"
+	invalido.ResourceKind = "functionapp"
+	_, err := aplicacion.RunOperation(models.UIOperationRequest{
+		Kind: "create", Context: invalido, Payload: map[string]any{
+			"type": "Microsoft.Web/sites/functionapp", "family": "functions",
+			"location": "westeurope", "storage-account": "storageprueba",
+			"runtime": "node", "confirmationPhrase": "CREAR funcion-prueba",
+		},
+	})
+	if err == nil {
+		t.Fatal("se aceptó el tipo ARM anidado Microsoft.Web/sites/functionapp")
+	}
+}
 func TestValidarURLExternaRechazaEsquemasYHostsNoVerificados(t *testing.T) {
 	for _, raw := range []string{
 		"javascript:alert(1)",

@@ -119,6 +119,7 @@ export interface Operation {
   startedAt: string;
   bytes?: number;
   totalBytes?: number;
+  sequence?: number;
   resource?: AzureResource;
   problem?: {
     codigo: string;

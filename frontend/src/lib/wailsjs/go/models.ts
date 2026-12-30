@@ -1,5 +1,5 @@
 export namespace models {
-	
+
 	export class Capacidad {
 	    accion: string;
 	    nombre: string;
@@ -8,11 +8,11 @@ export namespace models {
 	    confirmacion?: string;
 	    disponible: boolean;
 	    razon?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Capacidad(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.accion = source["accion"];
@@ -57,11 +57,11 @@ export namespace models {
 	    tenantNombre?: string;
 	    predeterminada: boolean;
 	    estado?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Cuenta(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -179,11 +179,11 @@ export namespace models {
 	    estado?: string;
 	    predeterminada: boolean;
 	    entorno?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Suscripcion(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -219,11 +219,11 @@ export namespace models {
 	    selectedAccount?: string;
 	    selectedTenant?: string;
 	    selectedSubscriptionId?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIAzureOptions(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.accounts = this.convertValues(source["accounts"], Cuenta);
@@ -232,7 +232,7 @@ export namespace models {
 	        this.selectedTenant = source["selectedTenant"];
 	        this.selectedSubscriptionId = source["selectedSubscriptionId"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -401,7 +401,7 @@ export namespace models {
 	        this.side = source["side"];
 	        this.path = source["path"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -475,7 +475,7 @@ export namespace models {
 	        this.resources = this.convertValues(source["resources"], UIResource);
 	        this.warnings = this.convertValues(source["warnings"], Problema);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -624,7 +624,7 @@ export namespace models {
 	    totalBytes?: number;
 	    resource?: UIResource;
 	    problem?: Problema;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIOperation(source);
 	    }
@@ -715,7 +715,7 @@ export namespace models {
 	    productionPhrase?: string;
 	    buildFingerprint?: string;
 	    buildReviewed?: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UIPublicationRequest(source);
 	    }
@@ -803,19 +803,17 @@ export namespace models {
 	        this.output = source["output"];
 	    }
 	}
-	
-	
 	export class UISettingsUpdate {
 	    context: UIResourceContext;
 	    changes: Record<string, string>;
 	    deleted?: string[];
 	    slotSettings?: Record<string, boolean>;
 	    productionPhrase?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new UISettingsUpdate(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.context = this.convertValues(source["context"], UIResourceContext);
@@ -824,7 +822,7 @@ export namespace models {
 	        this.slotSettings = source["slotSettings"];
 	        this.productionPhrase = source["productionPhrase"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;

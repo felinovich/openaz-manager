@@ -308,10 +308,7 @@ func (a *App) RunOperation(req models.UIOperationRequest) (models.UIOperation, e
 				false,
 			)
 		}
-		familiaTipo, err := azure.ClasificarContexto(req.Context.Azure())
-		if err != nil {
-			return models.UIOperation{}, err
-		}
+		familiaTipo := familia
 		if familiaTipo == "desconocido" || familiaDeclarada == "" ||
 			!strings.EqualFold(familiaTipo, familiaDeclarada) {
 			return models.UIOperation{}, models.NuevoError(

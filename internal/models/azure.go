@@ -119,30 +119,8 @@ func IDFamilia(tipo string) string {
 	switch {
 	case tipo == "microsoft.resources/resourcegroups":
 		return "grupos"
-	case tipo == "microsoft.web/sites", strings.HasPrefix(tipo, "microsoft.web/sites/"):
-		partes := strings.Split(tipo, "/")
-		for _, parte := range partes[2:] {
-			segmentos := strings.Split(parte, ",")
-			for _, segmento := range segmentos {
-				if segmento == "functionapp" {
-					return "functions"
-				}
-			}
-		}
-		for _, parte := range partes[2:] {
-			for _, segmento := range strings.Split(parte, ",") {
-				if segmento == "app" {
-					return "appservice"
-				}
-			}
-		}
-		if tipo == "microsoft.web/sites" {
-			return "appservice"
-		}
-		if strings.HasPrefix(tipo, "microsoft.web/sites/functionapp") {
-			return "functions"
-		}
-		return "desconocido"
+	case tipo == "microsoft.web/sites", tipo == "microsoft.web/sites/slots":
+		return "appservice"
 	case strings.HasPrefix(tipo, "microsoft.app/containerapps"):
 		return "containerapps"
 	case strings.HasPrefix(tipo, "microsoft.storage/"):

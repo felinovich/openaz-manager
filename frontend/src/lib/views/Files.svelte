@@ -3,6 +3,7 @@
 <script lang="ts">
   import Icon from '#lib/components/Icon.svelte';
   import { appState, dispatch, selectedResource, resourceContext } from '#lib/state/app';
+  import { captureResourceLoad, resourceLoadResponseIsCurrent } from '../state/resource-load';
   import { freezeTransfer, transferSelectionIsCurrent } from '#lib/state/files-transfer';
   import type { FileEntry, OpenAzClient } from '#lib/client/types';
 
@@ -10,6 +11,8 @@
 
   let localPath = '';
   let remotePath = '/site/wwwroot';
+  let localGeneration = 0;
+  let remoteGeneration = 0;
 
   function toggle(side: 'local' | 'remote', name: string, multiple: boolean): void {
     const current = side === 'local' ? $appState.selectedLocal : $appState.selectedRemote;
@@ -132,25 +135,42 @@
   }
 
   async function chooseLocal(): Promise<void> {
+    const resource = $selectedResource;
+    if (!resource) return;
+    const request = captureResourceLoad(resource, ++localGeneration);
+    const isCurrent = () =>
+      resourceLoadResponseIsCurrent(request, localGeneration, $selectedResource);
     try {
       const selected = await client.selectProjectDirectory();
-      if (!selected || !$selectedResource) return;
+      if (!selected || !isCurrent()) return;
       localPath = selected;
       const files = await client.listFiles({
-        context: resourceContext($selectedResource), side: 'local', path: selected
+        context: request.context, side: 'local', path: selected
       });
+      if (!isCurrent()) return;
       dispatch({ type: 'set-files', side: 'local', files });
     } catch (error) {
+      if (!isCurrent()) return;
       showFileError('CARPETA_LOCAL', 'No se pudo abrir la carpeta local.', error);
     }
   }
 
   async function refresh(side: 'local' | 'remote', path: string): Promise<void> {
-    if (!$selectedResource) return;
+    const resource = $selectedResource;
+    if (!resource) return;
+    const generation = side === 'local' ? ++localGeneration : ++remoteGeneration;
+    const request = captureResourceLoad(resource, generation);
+    const isCurrent = () => resourceLoadResponseIsCurrent(
+      request,
+      side === 'local' ? localGeneration : remoteGeneration,
+      $selectedResource
+    );
     try {
-      const files = await client.listFiles({ context: resourceContext($selectedResource), side, path });
+      const files = await client.listFiles({ context: request.context, side, path });
+      if (!isCurrent()) return;
       dispatch({ type: 'set-files', side, files });
     } catch (error) {
+      if (!isCurrent()) return;
       showFileError(
         side === 'remote' ? 'ARCHIVOS_REMOTOS' : 'ARCHIVOS_LOCALES',
         `No se pudo consultar ${side === 'remote' ? 'Kudu' : 'la carpeta local'}.`,

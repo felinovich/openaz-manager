@@ -1676,6 +1676,10 @@ func (a *App) ResolverContextoOperacion(
 		Entorno: "Sin especificar",
 	}
 	if !requiereRecurso {
+		if strings.EqualFold(resuelto.TipoRecurso, "Microsoft.Web/sites") &&
+			strings.TrimSpace(resuelto.KindRecurso) == "" {
+			return resuelto, "appservice", nil
+		}
 		familia, err := azure.ClasificarContexto(resuelto)
 		if err != nil {
 			return models.ContextoAzure{}, "", err

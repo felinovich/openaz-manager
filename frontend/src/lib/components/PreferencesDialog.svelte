@@ -100,7 +100,7 @@
       dispatch({
         type: 'set-error',
         error: {
-          code: 'PREFERENCIAS_NO_GUARDADAS',
+          code: 'PREFERENCIAS_VISUALES_NO_GUARDADAS',
           message: 'No se pudieron completar las preferencias visuales locales.',
           detail: error instanceof Error ? error.message : String(error)
         }

@@ -45,3 +45,14 @@ func TestClasificarRecursoWebDesconocidoNoEligeFunctions(t *testing.T) {
 		t.Fatal("un sitio sin kind conocido se clasificó por nombre o ARM")
 	}
 }
+func TestClasificarRecursoRechazaSubtipoWebFunctionapp(t *testing.T) {
+	_, err := ClasificarRecurso(models.Recurso{
+		Nombre: "function-default",
+		ID:     "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Web/sites/functionapp/function-default",
+		Tipo:   "Microsoft.Web/sites/functionapp",
+		Kind:   "functionapp,linux",
+	})
+	if err == nil {
+		t.Fatal("se aceptó Microsoft.Web/sites/functionapp como tipo ARM")
+	}
+}

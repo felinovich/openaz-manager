@@ -35,6 +35,14 @@ func ClasificarRecurso(recurso models.Recurso) (string, error) {
 			)
 		}
 	}
+	if strings.HasPrefix(tipo, "microsoft.web/sites/") {
+		return "", models.NuevoError(
+			"recurso_tipo_no_admitido",
+			"App Service y Functions usan Microsoft.Web/sites; la familia se distingue mediante kind.",
+			nil,
+			false,
+		)
+	}
 	familia := models.IDFamilia(tipo)
 	if familia == "desconocido" {
 		return "", models.NuevoError(

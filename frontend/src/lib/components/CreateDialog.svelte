@@ -4,6 +4,7 @@
   import Modal from './Modal.svelte';
   import Icon from './Icon.svelte';
   import { appState, dispatch } from '#lib/state/app';
+  import { creationResourceIdentity } from '../state/creation';
   import type { OpenAzClient, ResourceContext, ResourceFamily } from '#lib/client/types';
 
   export let client: OpenAzClient;
@@ -56,19 +57,6 @@
 
   async function create(): Promise<void> {
     if (!family || !validName || !reviewed || busy || !$appState.environment.subscriptionId) return;
-    const types: Partial<Record<ResourceFamily, string>> = {
-      'Grupos de recursos': 'Microsoft.Resources/resourceGroups',
-      'App Services': 'Microsoft.Web/sites',
-      Functions: 'Microsoft.Web/sites/functionapp',
-      'Container Apps': 'Microsoft.App/containerApps',
-      'Máquinas virtuales': 'Microsoft.Compute/virtualMachines',
-      'Bases de datos': databaseEngine === 'mysql'
-        ? 'Microsoft.DBforMySQL/flexibleServers'
-        : 'Microsoft.DBforPostgreSQL/flexibleServers',
-      Almacenamiento: 'Microsoft.Storage/storageAccounts',
-      Redes: 'Microsoft.Network/virtualNetworks',
-      'Key Vault': 'Microsoft.KeyVault/vaults'
-    };
     const families: Partial<Record<ResourceFamily, string>> = {
       'Grupos de recursos': 'grupos',
       'App Services': 'appservice',
@@ -80,25 +68,29 @@
       Redes: 'network',
       'Key Vault': 'keyvault'
     };
-    const type = types[family];
     const adapter = families[family];
-    if (!type || !adapter) return;
     const targetGroup = family === 'Grupos de recursos' ? name : group;
+    const identity = creationResourceIdentity(
+      family,
+      $appState.environment.subscriptionId,
+      group,
+      name,
+      databaseEngine
+    );
+    if (!identity || !adapter) return;
     const context: ResourceContext = {
       account: $appState.environment.account ?? '',
       tenant: $appState.environment.tenant ?? '',
       subscription: $appState.environment.subscription ?? '',
       subscriptionId: $appState.environment.subscriptionId,
       resourceGroup: targetGroup,
-      resourceId: family === 'Grupos de recursos'
-        ? `/subscriptions/${$appState.environment.subscriptionId}/resourceGroups/${name}`
-        : `/subscriptions/${$appState.environment.subscriptionId}/resourceGroups/${group}/providers/${type}/${name}`,
-      resourceType: type,
-      resourceKind: family === 'Functions' ? 'functionapp' : family === 'App Services' ? 'app' : undefined,
+      resourceId: identity.resourceId,
+      resourceType: identity.type,
+      resourceKind: identity.resourceKind,
       environment: $appState.resources[0]?.environment ?? 'Sin especificar'
     };
     const payload: Record<string, string | number | boolean> = {
-      type,
+      type: identity.type,
       family: adapter,
       location,
       confirmationPhrase

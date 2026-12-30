@@ -132,6 +132,7 @@ export type AppAction =
   | { type: 'set-message'; message: string | null }
   | { type: 'add-operation'; operation: Operation }
   | { type: 'replace-operation'; operation: Operation }
+  | { type: 'upsert-operation'; operation: Operation }
   | { type: 'set-operations'; operations: Operation[] }
   | { type: 'set-active-operation'; id: string }
   | { type: 'set-publication-profile'; profile: PublicationProfile | null }
@@ -164,6 +165,8 @@ export function reduceApp(state: AppState, action: AppAction): AppState {
           : action.resources[0]?.id ?? null,
         favorites: contextChanged ? [] : state.favorites,
         recent: contextChanged ? [] : state.recent,
+        operations: contextChanged ? [] : state.operations,
+        activeOperationId: contextChanged ? null : state.activeOperationId,
         localFiles: contextChanged ? [] : state.localFiles,
         remoteFiles: contextChanged ? [] : state.remoteFiles,
         selectedLocal: contextChanged ? [] : state.selectedLocal,
@@ -240,22 +243,39 @@ export function reduceApp(state: AppState, action: AppAction): AppState {
     case 'add-operation':
       return {
         ...state,
-        operations: [action.operation, ...state.operations.filter((item) => item.id !== action.operation.id)],
+        operations: state.operations.some((item) => item.id === action.operation.id)
+          ? state.operations
+          : [action.operation, ...state.operations],
         activeOperationId: action.operation.id
       };
     case 'replace-operation':
       return {
         ...state,
-        operations: state.operations.map((item) => (item.id === action.operation.id ? action.operation : item))
+        operations: mergeOperation(state.operations, action.operation)
       };
-    case 'set-operations':
+    case 'upsert-operation':
       return {
         ...state,
-        operations: action.operations,
-        activeOperationId: action.operations.find((operation) =>
+        operations: mergeOperation(state.operations, action.operation),
+        activeOperationId: state.activeOperationId ?? (
+          ['queued', 'running', 'cancel-requested'].includes(action.operation.state)
+            ? action.operation.id
+            : null
+        )
+      };
+    case 'set-operations': {
+      let operations = deduplicateOperations(action.operations);
+      for (const operation of state.operations) {
+        operations = mergeOperation(operations, operation);
+      }
+      return {
+        ...state,
+        operations,
+        activeOperationId: operations.find((operation) =>
           operation.state === 'queued' || operation.state === 'running'
         )?.id ?? null
       };
+    }
     case 'set-active-operation':
       return { ...state, activeOperationId: action.id };
     case 'set-publication-profile':
@@ -334,4 +354,36 @@ export function resourceDataScope(family: ResourceFamily): {
     appService: family === 'App Services' || family === 'Functions',
     costs: true
   };
+}
+export function mergeOperation(
+  operations: Operation[],
+  incoming: Operation
+): Operation[] {
+  const existing = operations.find((operation) => operation.id === incoming.id);
+  if (!existing) return [incoming, ...operations];
+  if (
+    existing.sequence !== undefined &&
+    incoming.sequence !== undefined &&
+    incoming.sequence < existing.sequence
+  ) {
+    return operations;
+  }
+  const events = [...existing.events];
+  for (const event of incoming.events) {
+    if (events.at(-1)?.message !== event.message) events.push(event);
+  }
+  return operations.map((operation) =>
+    operation.id === incoming.id
+      ? { ...incoming, sequence: incoming.sequence ?? existing.sequence, events }
+      : operation
+  );
+}
+
+export function deduplicateOperations(operations: Operation[]): Operation[] {
+  const ids = new Map<string, Operation>();
+  for (const operation of operations) {
+    const current = ids.get(operation.id);
+    ids.set(operation.id, current ? mergeOperation([current], operation)[0] : operation);
+  }
+  return [...ids.values()];
 }

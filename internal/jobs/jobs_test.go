@@ -222,3 +222,47 @@ func TestTieneTrabajosActivosIncluyeCancelacionPedida(t *testing.T) {
 		t.Fatal("se marcó un historial final como trabajo activo")
 	}
 }
+func TestMotorPublicaContratoJobsUpdate(t *testing.T) {
+	fake := &adaptadorFalso{inicio: make(chan struct{}, 1)}
+	motor := Nuevo(map[string]azure.Adaptador{"falso": fake}, nil)
+	eventos := make(chan models.EventoTrabajo, 8)
+	motor.SetHandler(func(evento models.EventoTrabajo) {
+		eventos <- evento
+	})
+	plan, err := motor.Preparar(models.OperacionRequest{
+		Accion: "crear", Familia: "falso",
+		Contexto: models.ContextoAzure{
+			SuscripcionID: "sub", RecursoID: "/subscriptions/sub/recurso",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trabajo, err := motor.Iniciar(context.Background(), models.IniciarOperacionRequest{
+		PlanID: plan.ID, TokenConfirmacion: plan.TokenConfirmacion, Confirmado: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	evento := <-eventos
+	if evento.Tipo != "jobs:update" || evento.Trabajo.ID != trabajo.ID ||
+		evento.Trabajo.Secuencia == 0 || evento.FechaUTC.IsZero() {
+		t.Fatalf("evento de trabajo inválido: %#v", evento)
+	}
+	<-fake.inicio
+	_, err = motor.Cancelar(trabajo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		final, _ := motor.Snapshot(trabajo.ID)
+		if final.Estado == models.TrabajoEstadoIncierto {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("el trabajo de prueba no terminó")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}

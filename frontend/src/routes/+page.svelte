@@ -19,13 +19,17 @@
   import Modal from '#lib/components/Modal.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import Icon from '#lib/components/Icon.svelte';
-  import { EventsOff, EventsOn } from '../lib/wailsjs/runtime/runtime';
+  import { EventsOn } from '../lib/wailsjs/runtime/runtime';
   import { createClient } from '#lib/client';
   import type { AzureResource, OpenAzClient } from '#lib/client/types';
-  import { appState, dispatch, selectedResource, resourceContext, resourceDataScope } from '#lib/state/app';
+  import { appState, dispatch, selectedResource, resourceDataScope } from '#lib/state/app';
+  import { captureResourceLoad, resourceLoadResponseIsCurrent } from '../lib/state/resource-load';
+  import { operationEventIsForEnvironment, operationFromJobUpdate } from '../lib/state/operation-events';
 
   const client: OpenAzClient = createClient();
   let initialized = false;
+  let resourceDataGeneration = 0;
+  let resourceReferencesGeneration = 0;
 
   async function initialize(): Promise<void> {
     dispatch({ type: 'set-loading', loading: true });
@@ -37,7 +41,6 @@
       const resources = inventory.resources;
       dispatch({ type: 'environment-loaded', environment, resources });
       if (environment.state === 'connected' || environment.state === 'degraded') {
-        dispatch({ type: 'set-operations', operations: [] });
         try {
           const operaciones = await client.listOperations();
           dispatch({ type: 'set-operations', operations: operaciones });
@@ -54,9 +57,9 @@
           message: `Inventario parcial: ${inventory.warnings.map((warning) => warning.mensaje).join(' ')}`
         });
       }
-      if (resources[0]) {
-        await loadResourceData(resources[0].id);
-        await loadReferences(resources[0]);
+      if ($selectedResource) {
+        await loadResourceData($selectedResource.id);
+        await loadReferences($selectedResource);
       }
       initialized = true;
     } catch (error) {
@@ -85,39 +88,47 @@
   async function loadResourceData(resourceId: string): Promise<void> {
     const resource = $appState.resources.find((item) => item.id === resourceId);
     if (!resource) return;
-    const context = resourceContext(resource);
+    const request = captureResourceLoad(resource, ++resourceDataGeneration);
+    const isCurrent = () =>
+      resourceLoadResponseIsCurrent(request, resourceDataGeneration, $selectedResource);
     try {
-      await client.registerRecent(context);
+      await client.registerRecent(request.context);
     } catch {
       // El recurso se puede usar aunque el historial local no se pueda guardar.
     }
-    const webFamily = resourceDataScope(resource.family).appService;
-    const results = await Promise.allSettled([
-      ...(webFamily ? [
-        client.listFiles({ context, side: 'remote', path: '/site/wwwroot' }),
-        client.listLogs(context),
-        client.getMetrics({ context, metric: 'cpu' as const, range: '1h' }),
-        client.getMetrics({ context, metric: 'memory' as const, range: '1h' }),
-        client.getMetrics({ context, metric: 'requests' as const, range: '1h' }),
-        client.getMetrics({ context, metric: 'errors' as const, range: '1h' })
-      ] : []),
-      client.getCosts(context)
-    ]);
-    let offset = 0;
-    if (webFamily) {
-      const [remoteFiles, logs, cpu, memory, requests, errors] = results.slice(0, 6);
-      if (remoteFiles.status === 'fulfilled') dispatch({ type: 'set-files', side: 'remote', files: remoteFiles.value as never });
-      if (logs.status === 'fulfilled') dispatch({ type: 'set-logs', logs: logs.value as never });
-      if (cpu.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'cpu', series: cpu.value as never });
-      if (memory.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'memory', series: memory.value as never });
-      if (requests.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'requests', series: requests.value as never });
-      if (errors.status === 'fulfilled') dispatch({ type: 'set-metric', metric: 'errors', series: errors.value as never });
-      offset = 6;
+    if (!isCurrent()) return;
+    let rejected = false;
+    async function commit<T>(promise: Promise<T>, apply: (value: T) => void): Promise<void> {
+      try {
+        const value = await promise;
+        if (!isCurrent()) return;
+        apply(value);
+      } catch {
+        if (isCurrent()) rejected = true;
+      }
     }
-    const costs = results[offset];
-    if (costs?.status === 'fulfilled') dispatch({ type: 'set-costs', costs: costs.value as never });
-    const rejected = results.find((result) => result.status === 'rejected');
-    if (rejected?.status === 'rejected') {
+    const webFamily = resourceDataScope(resource.family).appService;
+    const pending: Promise<void>[] = [];
+    if (webFamily) {
+      pending.push(
+        commit(client.listFiles({
+          context: request.context, side: 'remote', path: '/site/wwwroot'
+        }), (files) => dispatch({ type: 'set-files', side: 'remote', files })),
+        commit(client.listLogs(request.context), (logs) => dispatch({ type: 'set-logs', logs })),
+        commit(client.getMetrics({ context: request.context, metric: 'cpu', range: '1h' }),
+          (series) => dispatch({ type: 'set-metric', metric: 'cpu', series })),
+        commit(client.getMetrics({ context: request.context, metric: 'memory', range: '1h' }),
+          (series) => dispatch({ type: 'set-metric', metric: 'memory', series })),
+        commit(client.getMetrics({ context: request.context, metric: 'requests', range: '1h' }),
+          (series) => dispatch({ type: 'set-metric', metric: 'requests', series })),
+        commit(client.getMetrics({ context: request.context, metric: 'errors', range: '1h' }),
+          (series) => dispatch({ type: 'set-metric', metric: 'errors', series }))
+      );
+    }
+    pending.push(commit(client.getCosts(request.context),
+      (costs) => dispatch({ type: 'set-costs', costs })));
+    await Promise.all(pending);
+    if (isCurrent() && rejected) {
       dispatch({
         type: 'set-message',
         message: 'Parte de este recurso no está disponible. Las consultas restantes se conservaron.'
@@ -127,13 +138,19 @@
   }
 
   async function loadReferences(resource: AzureResource): Promise<void> {
-    const context = resourceContext(resource);
-    const [favorites, recent] = await Promise.allSettled([
-      client.listFavorites(context),
-      client.listRecent(context)
+    const request = captureResourceLoad(resource, ++resourceReferencesGeneration);
+    const isCurrent = () =>
+      resourceLoadResponseIsCurrent(request, resourceReferencesGeneration, $selectedResource);
+    const favorites = client.listFavorites(request.context);
+    const recent = client.listRecent(request.context);
+    await Promise.all([
+      favorites.then((ids) => {
+        if (isCurrent()) dispatch({ type: 'set-favorites', ids });
+      }).catch(() => undefined),
+      recent.then((ids) => {
+        if (isCurrent()) dispatch({ type: 'set-recent', ids });
+      }).catch(() => undefined)
     ]);
-    if (favorites.status === 'fulfilled') dispatch({ type: 'set-favorites', ids: favorites.value });
-    if (recent.status === 'fulfilled') dispatch({ type: 'set-recent', ids: recent.value });
   }
 
   function showError(code: string, message: string, error: unknown, retry?: () => Promise<void>): void {
@@ -205,13 +222,23 @@
       }
     };
     window.addEventListener('keydown', keydown);
-    EventsOn('auth:update', (line: string) => {
+    const unsubscribeAuth = EventsOn('auth:update', (line: string) => {
       dispatch({ type: 'set-message', message: line });
+    });
+    const unsubscribeJobs = EventsOn('jobs:update', (event: unknown) => {
+      const operation = operationFromJobUpdate(event);
+      if (
+        operation &&
+        operationEventIsForEnvironment(event, $appState.environment)
+      ) {
+        dispatch({ type: 'upsert-operation', operation });
+      }
     });
     return () => {
       media.removeEventListener('change', themeChanged);
       window.removeEventListener('keydown', keydown);
-      EventsOff('auth:update');
+      unsubscribeAuth();
+      unsubscribeJobs();
     };
   });
 
@@ -222,7 +249,10 @@
   let previousResourceId = '';
   $: if ($selectedResource && $selectedResource.id !== previousResourceId) {
     previousResourceId = $selectedResource.id;
-    if (initialized) void loadResourceData($selectedResource.id);
+    if (initialized) {
+      void loadResourceData($selectedResource.id);
+      void loadReferences($selectedResource);
+    }
   }
 </script>
 
